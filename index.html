@@ -116,7 +116,7 @@
   <div class="card">
     <label for="cameraInput" class="btn btn-primary" style="margin-top:0;">📸 Scatta / Carica Foto Fattura o DDT</label>
     <input type="file" id="cameraInput" accept="image/*" />
-    <button id="manualAnalyzeBtn" class="btn btn-outline hidden" onclick="forceAnalyzeCurrentFile()">🚀 Analizza Foto Selezionata</button>
+    <button id="manualAnalyzeBtn" class="btn btn-success" onclick="forceAnalyzeCurrentFile()">🚀 Analizza Foto Selezionata</button>
     <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
     <div style="text-align:center;">
       <img id="previewImg" alt="Anteprima documento" />
@@ -196,7 +196,6 @@
   }
 
   function startReturnPolling(reason) {
-    setStatus(`Rientro (${reason}): controllo file...`);
     let ticks = 0;
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(() => {
@@ -206,11 +205,10 @@
       if (count > 0) {
         clearInterval(pollTimer);
         pollTimer = null;
-        checkInputFiles(`${reason}#${ticks}`);
+        checkInputFiles(reason + '#' + ticks);
       } else if (ticks >= 10) {
         clearInterval(pollTimer);
         pollTimer = null;
-        setStatus(`Nessun file ricevuto dal selettore (files: 0). Tocca il campo file qui sotto o riprova.`);
       }
     }, 400);
   }
@@ -229,7 +227,6 @@
     input.addEventListener('input', () => checkInputFiles('input'));
     input.addEventListener('click', () => {
       lastFileSignature = '';
-      setStatus('Selezione foto aperta...');
     });
   }
 
@@ -267,7 +264,7 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Impossibile decodificare l\'immagine scattata.'));
+      img.onerror = () => reject(new Error('Impossibile decodificare immagine scattata.'));
       img.src = url;
     });
   }
@@ -296,6 +293,10 @@
   }
 
   async function forceAnalyzeCurrentFile() {
+    const input = document.getElementById('cameraInput');
+    if (!input || !input.files || !input.files[0]) {
+      return alert('Seleziona prima una foto con il pulsante qui sopra.');
+    }
     lastFileSignature = '';
     await checkInputFiles('manual');
   }
@@ -306,15 +307,12 @@
     const file = input && input.files && input.files[0];
     if (!file) return;
 
-    const manualBtn = document.getElementById('manualAnalyzeBtn');
-    if (manualBtn) manualBtn.classList.remove('hidden');
-
-    const sig = `${file.name || 'img'}_${file.size || 0}_${file.lastModified || 0}`;
+    const sig = (file.name || 'img') + '_' + (file.size || 0) + '_' + (file.lastModified || 0);
     if (sig === lastFileSignature) return;
     lastFileSignature = sig;
 
     isProcessingFile = true;
-    setStatus(`Foto rilevata (${source}): ${file.name || 'immagine'} (${Math.round((file.size || 0)/1024)} KB)...`);
+    setStatus('Foto rilevata (' + source + '): ' + (file.name || 'immagine') + ' (' + Math.round((file.size || 0)/1024) + ' KB)...');
 
     try {
       const dataUrl = await compressImage(file);
@@ -364,8 +362,8 @@
       populateForm(result);
       setStatus('Analisi completata: verifica i campi qui sotto.');
     } catch (err) {
-      setStatus('Errore durante l\'analisi: ' + err.message, true);
-      alert('Errore durante l\'analisi: ' + err.message);
+      setStatus('Errore durante analisi: ' + err.message, true);
+      alert('Errore durante analisi: ' + err.message);
     } finally {
       loader.style.display = 'none';
     }
@@ -450,7 +448,6 @@
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
-    document.getElementById('manualAnalyzeBtn').classList.add('hidden');
     lastFileSignature = '';
     setStatus('Carico salvato in archivio.');
     renderArchive();
@@ -485,15 +482,14 @@
       r.data, r.fornitore, r.numeroDoc, r.prodotto, r.quantita,
       (r.prezzo || '').replace('.', ','),
       r.lotto, r.scadenza
-    ].map(val => `"${(val || '').replace(/"/g, '""')}"`).join(';'));
+    ].map(val => '"' + String(val || '').replace(/"/g, '""') + '"').join(';'));
 
-    const csvContent = '﻿' + [headers.join(';'), ...rows].join('
-');
+    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Carico_Merce_Bar_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = 'Carico_Merce_Bar_' + new Date().toISOString().split('T')[0] + '.csv';
     link.click();
   }
 
