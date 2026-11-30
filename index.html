@@ -111,7 +111,7 @@
   <!-- SCATTO FOTO -->
   <div class="card">
     <label for="cameraInput" class="btn btn-primary" style="margin-top:0;">📸 Scatta / Carica Foto Fattura o DDT</label>
-    <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" onchange="onFileSelected(event)" oninput="onFileSelected(event)" />
+    <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" />
     <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
     <div style="text-align:center;">
       <img id="previewImg" alt="Anteprima documento" />
@@ -169,6 +169,7 @@
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
   let isProcessingFile = false;
+  let lastFileSignature = '';
 
   window.onload = () => {
     let savedUrl = localStorage.getItem(STORAGE_KEY_URL);
@@ -178,7 +179,29 @@
     }
     document.getElementById('scriptUrlInput').value = savedUrl;
     renderArchive();
+    attachFileListeners();
   };
+
+  window.addEventListener('pageshow', () => {
+    setTimeout(() => checkInputFiles('pageshow'), 250);
+  });
+
+  window.addEventListener('focus', () => {
+    setTimeout(() => checkInputFiles('focus'), 350);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      setTimeout(() => checkInputFiles('visibilitychange'), 350);
+    }
+  });
+
+  function attachFileListeners() {
+    const input = document.getElementById('cameraInput');
+    if (!input) return;
+    input.addEventListener('change', () => checkInputFiles('change'));
+    input.addEventListener('input', () => checkInputFiles('input'));
+  }
 
   function setStatus(text, isError = false) {
     const el = document.getElementById('statusMsg');
@@ -241,14 +264,18 @@
     }
   }
 
-  async function onFileSelected(event) {
+  async function checkInputFiles(source) {
     if (isProcessingFile) return;
-    const input = event.target;
+    const input = document.getElementById('cameraInput');
     const file = input && input.files && input.files[0];
     if (!file) return;
 
+    const sig = `${file.name || 'img'}_${file.size || 0}_${file.lastModified || 0}`;
+    if (sig === lastFileSignature) return;
+    lastFileSignature = sig;
+
     isProcessingFile = true;
-    setStatus('Foto acquisita: preparazione anteprima e invio...');
+    setStatus(`Foto rilevata (${source}): preparazione e invio...`);
 
     try {
       const dataUrl = await compressImage(file);
@@ -265,7 +292,6 @@
       setStatus('Errore acquisizione foto: ' + err.message, true);
       alert('Errore acquisizione foto: ' + err.message);
     } finally {
-      input.value = '';
       isProcessingFile = false;
     }
   }
@@ -385,6 +411,7 @@
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
+    lastFileSignature = '';
     setStatus('Carico salvato in archivio.');
     renderArchive();
     alert('Carico salvato in archivio!');
