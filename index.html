@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Carico Merce & Lotti HACCP - Caffè Museo</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --card: #1a1e26;
+      --card-light: #252b36;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --border: #2e3646;
+    }
+
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+      padding-bottom: 80px;
+    }
+
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px;
+    }
+    header h1 { font-size: 1.15rem; margin: 0; color: var(--accent); }
+    .icon-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+    }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+
+    .btn {
+      display: block; width: 100%; padding: 15px; border: none; border-radius: 10px;
+      font-size: 1rem; font-weight: 600; cursor: pointer; text-align: center;
+      transition: 0.2s;
+    }
+    .btn-primary { background: var(--accent); color: #0f172a; }
+    .btn-primary:active { background: var(--accent-hover); }
+    .btn-success { background: var(--success); color: #0f172a; margin-top: 12px; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); margin-top: 8px; }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid var(--danger); padding: 6px 10px; font-size: 0.8rem; width: auto; }
+
+    input[type="text"], input[type="date"], input[type="number"], input[type="url"] {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 0.95rem; margin-top: 4px;
+    }
+    label { font-size: 0.8rem; color: var(--muted); display: block; margin-top: 10px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+
+    .item-row {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; margin-top: 12px; position: relative;
+    }
+    .item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .badge-warn {
+      background: rgba(245, 158, 11, 0.2); color: var(--warning);
+      padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600;
+    }
+
+    #previewImg {
+      max-width: 100%; max-height: 220px; border-radius: 8px; margin-top: 12px;
+      display: none; object-fit: contain; border: 1px solid var(--border);
+    }
+
+    .loader {
+      display: none; text-align: center; padding: 20px; color: var(--accent); font-weight: 600;
+    }
+
+    .status-msg {
+      margin-top: 10px; font-size: 0.85rem; color: var(--muted); word-break: break-word;
+    }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>📦 Carico Merce & Lotti</h1>
+    <button class="icon-btn" onclick="toggleSettings()">⚙️ URL Script</button>
+  </header>
+
+  <!-- IMPOSTAZIONI URL APPS SCRIPT -->
+  <div id="settingsPanel" class="card hidden">
+    <h3 style="margin-top:0; font-size:1rem;">Configurazione Google Apps Script</h3>
+    <p style="font-size:0.85rem; color:var(--muted);">
+      L'URL della Web App è già preconfigurato, ma puoi modificarlo qui se necessario.
+    </p>
+    <label>URL Web App Apps Script</label>
+    <input type="url" id="scriptUrlInput" />
+    <button class="btn btn-primary" style="margin-top:12px;" onclick="saveScriptUrl()">Salva URL</button>
+  </div>
+
+  <!-- SCATTO FOTO -->
+  <div class="card">
+    <label for="cameraInput" class="btn btn-primary" style="margin-top:0;">📸 Scatta / Carica Foto Fattura o DDT</label>
+    <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" onchange="onFileSelected(event)" oninput="onFileSelected(event)" />
+    <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
+    <div style="text-align:center;">
+      <img id="previewImg" alt="Anteprima documento" />
+    </div>
+    <div id="loader" class="loader">⏳ Analisi documento in corso tramite Google...</div>
+  </div>
+
+  <!-- MODULO DI VERIFICA DATI ESTRATTI -->
+  <div id="reviewCard" class="card hidden">
+    <h3 style="margin-top:0; font-size:1.05rem; color:var(--accent);">Verifica Dati Estratti</h3>
+    <div class="grid-2">
+      <div>
+        <label>Fornitore</label>
+        <input type="text" id="docFornitore" />
+      </div>
+      <div>
+        <label>Data Documento</label>
+        <input type="date" id="docData" />
+      </div>
+    </div>
+    <label>Numero Documento / DDT</label>
+    <input type="text" id="docNumero" />
+
+    <div id="itemsContainer"></div>
+
+    <button class="btn btn-outline" onclick="addEmptyItem()">+ Aggiungi Riga Prodotto</button>
+    <button class="btn btn-success" onclick="saveDelivery()">✅ Conferma e Salva in Archivio</button>
+  </div>
+
+  <!-- ARCHIVIO E ESPORTAZIONE -->
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0; font-size:1rem;">Archivio Carichi (<span id="countRecords">0</span>)</h3>
+      <button class="icon-btn" style="border-color:var(--success); color:var(--success);" onclick="exportCSV()">📥 Scarica Excel/CSV</button>
+    </div>
+    <div style="overflow-x:auto;">
+      <table id="archiveTable">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Fornitore</th>
+            <th>Prodotto</th>
+            <th>Prezzo</th>
+            <th>Lotto</th>
+          </tr>
+        </thead>
+        <tbody id="archiveBody"></tbody>
+      </table>
+    </div>
+    <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
+  </div>
+
+<script>
+  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
+  const STORAGE_KEY_URL = 'bar_apps_script_url';
+  const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
+  let isProcessingFile = false;
+
+  window.onload = () => {
+    let savedUrl = localStorage.getItem(STORAGE_KEY_URL);
+    if (!savedUrl) {
+      savedUrl = DEFAULT_SCRIPT_URL;
+      localStorage.setItem(STORAGE_KEY_URL, savedUrl);
+    }
+    document.getElementById('scriptUrlInput').value = savedUrl;
+    renderArchive();
+  };
+
+  function setStatus(text, isError = false) {
+    const el = document.getElementById('statusMsg');
+    el.innerText = text;
+    el.style.color = isError ? 'var(--danger)' : 'var(--muted)';
+  }
+
+  function toggleSettings() {
+    document.getElementById('settingsPanel').classList.toggle('hidden');
+  }
+
+  function saveScriptUrl() {
+    const url = document.getElementById('scriptUrlInput').value.trim();
+    if (!url || !url.startsWith('https://script.google.com/')) {
+      return alert('Inserisci un URL valido di Google Apps Script (deve iniziare con https://script.google.com/).');
+    }
+    localStorage.setItem(STORAGE_KEY_URL, url);
+    document.getElementById('settingsPanel').classList.add('hidden');
+    alert('URL Apps Script salvato correttamente.');
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => resolve(e.target.result);
+      reader.onerror = () => reject(new Error('Impossibile leggere il file immagine.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadImageFromUrl(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Impossibile decodificare l\'immagine scattata.'));
+      img.src = url;
+    });
+  }
+
+  async function compressImage(file, maxWidth = 1400) {
+    const rawDataUrl = await readFileAsDataUrl(file);
+    try {
+      const img = await loadImageFromUrl(rawDataUrl);
+      const canvas = document.createElement('canvas');
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      if (!width || !height) return rawDataUrl;
+
+      if (width > maxWidth) {
+        height = Math.round((height * maxWidth) / width);
+        width = maxWidth;
+      }
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } catch (_) {
+      return rawDataUrl;
+    }
+  }
+
+  async function onFileSelected(event) {
+    if (isProcessingFile) return;
+    const input = event.target;
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+
+    isProcessingFile = true;
+    setStatus('Foto acquisita: preparazione anteprima e invio...');
+
+    try {
+      const dataUrl = await compressImage(file);
+      const preview = document.getElementById('previewImg');
+      preview.src = dataUrl;
+      preview.style.display = 'inline-block';
+
+      const parts = dataUrl.split(',');
+      const base64Data = parts.length > 1 ? parts[1] : '';
+      if (!base64Data) throw new Error('Dati immagine non validi.');
+
+      await analyzeDocument(base64Data);
+    } catch (err) {
+      setStatus('Errore acquisizione foto: ' + err.message, true);
+      alert('Errore acquisizione foto: ' + err.message);
+    } finally {
+      input.value = '';
+      isProcessingFile = false;
+    }
+  }
+
+  async function analyzeDocument(base64Image) {
+    const scriptUrl = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    const loader = document.getElementById('loader');
+    const reviewCard = document.getElementById('reviewCard');
+
+    loader.style.display = 'block';
+    reviewCard.classList.add('hidden');
+    setStatus('Invio a Google Apps Script in corso...');
+
+    try {
+      const response = await fetch(scriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ imageBase64: base64Image })
+      });
+
+      const rawResponseText = await response.text();
+      let result;
+      try {
+        result = JSON.parse(rawResponseText);
+      } catch (_) {
+        throw new Error('Risposta non JSON dal server: ' + rawResponseText.slice(0, 180));
+      }
+
+      if (result.error) throw new Error(result.error);
+
+      populateForm(result);
+      setStatus('Analisi completata: verifica i campi qui sotto.');
+    } catch (err) {
+      setStatus('Errore durante l\'analisi: ' + err.message, true);
+      alert('Errore durante l\'analisi: ' + err.message);
+    } finally {
+      loader.style.display = 'none';
+    }
+  }
+
+  function populateForm(data) {
+    document.getElementById('docFornitore').value = data.fornitore || '';
+    document.getElementById('docData').value = data.data || new Date().toISOString().split('T')[0];
+    document.getElementById('docNumero').value = data.numero_documento || '';
+
+    const container = document.getElementById('itemsContainer');
+    container.innerHTML = '';
+
+    const items = (data.prodotti && data.prodotti.length > 0) ? data.prodotti : [{}];
+    items.forEach(item => addItemRow(item));
+
+    document.getElementById('reviewCard').classList.remove('hidden');
+  }
+
+  function addItemRow(item = {}) {
+    const container = document.getElementById('itemsContainer');
+    const div = document.createElement('div');
+    div.className = 'item-row';
+    const hasLotto = item.lotto && item.lotto.trim() !== '';
+
+    div.innerHTML = `
+      <div class="item-header">
+        <span style="font-weight:600; font-size:0.85rem; color:var(--accent);">Articolo</span>
+        ${!hasLotto ? '<span class="badge-warn">⚠️ Verifica Lotto</span>' : ''}
+        <button class="btn btn-danger" onclick="this.closest('.item-row').remove()">Elimina</button>
+      </div>
+      <label>Prodotto</label>
+      <input type="text" class="p-nome" value="${escapeHtml(item.nome || '')}" placeholder="Es. Caffè in grani 1kg" />
+      <div class="grid-3">
+        <div>
+          <label>Qtà</label>
+          <input type="text" class="p-qta" value="${escapeHtml(item.quantita || '')}" placeholder="1" />
+        </div>
+        <div>
+          <label>Prezzo (€)</label>
+          <input type="text" class="p-prezzo" value="${escapeHtml(item.prezzo_unitario || '')}" placeholder="0.00" />
+        </div>
+        <div>
+          <label>Lotto HACCP</label>
+          <input type="text" class="p-lotto" value="${escapeHtml(item.lotto || '')}" placeholder="Lotto..." />
+        </div>
+      </div>
+      <label>Scadenza (opzionale)</label>
+      <input type="text" class="p-scadenza" value="${escapeHtml(item.scadenza || '')}" placeholder="GG/MM/AAAA" />
+    `;
+    container.appendChild(div);
+  }
+
+  function addEmptyItem() {
+    addItemRow({});
+  }
+
+  function saveDelivery() {
+    const fornitore = document.getElementById('docFornitore').value.trim();
+    const dataDoc = document.getElementById('docData').value;
+    const numeroDoc = document.getElementById('docNumero').value.trim();
+
+    const rows = document.querySelectorAll('#itemsContainer .item-row');
+    if (rows.length === 0) return alert('Aggiungi almeno un prodotto.');
+
+    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+
+    rows.forEach(row => {
+      archive.unshift({
+        data: dataDoc,
+        fornitore: fornitore,
+        numeroDoc: numeroDoc,
+        prodotto: row.querySelector('.p-nome').value.trim(),
+        quantita: row.querySelector('.p-qta').value.trim(),
+        prezzo: row.querySelector('.p-prezzo').value.trim(),
+        lotto: row.querySelector('.p-lotto').value.trim(),
+        scadenza: row.querySelector('.p-scadenza').value.trim()
+      });
+    });
+
+    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(archive));
+    document.getElementById('reviewCard').classList.add('hidden');
+    document.getElementById('previewImg').style.display = 'none';
+    document.getElementById('cameraInput').value = '';
+    setStatus('Carico salvato in archivio.');
+    renderArchive();
+    alert('Carico salvato in archivio!');
+  }
+
+  function renderArchive() {
+    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    document.getElementById('countRecords').innerText = archive.length;
+    const tbody = document.getElementById('archiveBody');
+    tbody.innerHTML = '';
+
+    archive.slice(0, 30).forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${escapeHtml(r.data)}</td>
+        <td><b>${escapeHtml(r.fornitore)}</b></td>
+        <td>${escapeHtml(r.prodotto)} <span style="color:var(--muted);">(${escapeHtml(r.quantita)})</span></td>
+        <td>${r.prezzo ? '€ ' + escapeHtml(r.prezzo) : '-'}</td>
+        <td style="color:${r.lotto ? 'var(--success)' : 'var(--warning)'}; font-weight:600;">${escapeHtml(r.lotto || 'Mancante')}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function exportCSV() {
+    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    if (archive.length === 0) return alert('Nessun dato da esportare.');
+
+    const headers = ['Data', 'Fornitore', 'N_Documento', 'Prodotto', 'Quantita', 'Prezzo_Unitario', 'Lotto', 'Scadenza'];
+    const rows = archive.map(r => [
+      r.data, r.fornitore, r.numeroDoc, r.prodotto, r.quantita,
+      (r.prezzo || '').replace('.', ','),
+      r.lotto, r.scadenza
+    ].map(val => `"${(val || '').replace(/"/g, '""')}"`).join(';'));
+
+    const csvContent = '﻿' + [headers.join(';'), ...rows].join('
+');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Carico_Merce_Bar_${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+  }
+
+  function clearArchive() {
+    if (confirm('Vuoi davvero cancellare tutti i carichi salvati su questo telefono?')) {
+      localStorage.removeItem(STORAGE_KEY_DATA);
+      renderArchive();
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, m => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[m]));
+  }
+</script>
+</body>
+</html>
