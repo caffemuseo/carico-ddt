@@ -55,10 +55,6 @@
       width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--bg); color: var(--text); font-size: 0.95rem; margin-top: 4px;
     }
-    input[type="file"] {
-      width: 100%; padding: 10px; border-radius: 8px; border: 1px dashed var(--accent);
-      background: var(--bg); color: var(--text); font-size: 0.85rem; margin-top: 10px;
-    }
     label { font-size: 0.8rem; color: var(--muted); display: block; margin-top: 10px; }
 
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -92,9 +88,24 @@
     th { color: var(--muted); font-weight: 600; }
 
     .hidden { display: none; }
+    #lockScreen { position: fixed; inset: 0; z-index: 9999; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+    #lockScreen input[type=password] { width: 200px; text-align: center; font-size: 1.6rem; letter-spacing: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+    #lockMsg { min-height: 1.2em; font-size: 0.9rem; color: var(--warning); }
   </style>
 </head>
 <body>
+
+  <div id="lockScreen">
+    <h1 style="margin:0; font-size:1.2rem; color:var(--accent);">📦 Carico Merce</h1>
+    <label for="pinInput" style="color:var(--muted);">Inserisci il PIN</label>
+    <input type="password" id="pinInput" inputmode="numeric" autocomplete="off" maxlength="12" />
+    <label style="display:flex; gap:8px; align-items:center; color:var(--muted); font-size:0.85rem;">
+      <input type="checkbox" id="rememberPin" checked style="width:auto;" /> Ricorda su questo dispositivo
+    </label>
+    <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
+    <div id="lockMsg"></div>
+  </div>
+
 
   <header>
     <h1>📦 Carico Merce & Lotti</h1>
@@ -115,8 +126,7 @@
   <!-- SCATTO FOTO -->
   <div class="card">
     <label for="cameraInput" class="btn btn-primary" style="margin-top:0;">📸 Scatta / Carica Foto Fattura o DDT</label>
-    <input type="file" id="cameraInput" accept="image/*" />
-    <button id="manualAnalyzeBtn" class="btn btn-success" onclick="forceAnalyzeCurrentFile()">🚀 Analizza Foto Selezionata</button>
+    <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" onchange="onFileSelected(event)" oninput="onFileSelected(event)" />
     <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
     <div style="text-align:center;">
       <img id="previewImg" alt="Anteprima documento" />
@@ -139,6 +149,17 @@
     </div>
     <label>Numero Documento / DDT</label>
     <input type="text" id="docNumero" />
+    <div class="grid-2">
+      <div>
+        <label>Imponibile documento (€)</label>
+        <input type="text" id="docImponibile" />
+      </div>
+      <div>
+        <label>Totale documento (€)</label>
+        <input type="text" id="docTotale" />
+      </div>
+    </div>
+    <div id="totalsCheck" class="status-msg"></div>
 
     <div id="itemsContainer"></div>
 
@@ -174,65 +195,80 @@
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
   let isProcessingFile = false;
-  let lastFileSignature = '';
-  let pollTimer = null;
 
-  function initApp() {
+  const PIN_KEY = 'bar_pin_v1';
+  let sessionPin = '';
+  function getPin() { return sessionPin; }
+
+  function showLock(msg) {
+    document.getElementById('lockScreen').style.display = 'flex';
+    document.getElementById('lockMsg').textContent = msg || '';
+    document.getElementById('pinInput').value = '';
+  }
+  function hideLock() { document.getElementById('lockScreen').style.display = 'none'; }
+  function lockApp(msg) {
+    sessionPin = '';
+    localStorage.removeItem(PIN_KEY);
+    showLock(msg);
+  }
+
+  async function verifyPin(pin) {
+    const url = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'check', pin: pin })
+    });
+    const j = await r.json();
+    return j.ok === true;
+  }
+
+  async function submitPin() {
+    const pin = document.getElementById('pinInput').value.trim();
+    const msg = document.getElementById('lockMsg');
+    const btn = document.getElementById('pinBtn');
+    if (!pin) { msg.textContent = 'Inserisci il PIN.'; return; }
+    btn.disabled = true; msg.textContent = 'Verifico...';
+    try {
+      if (await verifyPin(pin)) {
+        sessionPin = pin;
+        if (document.getElementById('rememberPin').checked) localStorage.setItem(PIN_KEY, pin);
+        hideLock();
+      } else {
+        msg.textContent = 'PIN errato.';
+        document.getElementById('pinInput').value = '';
+      }
+    } catch (e) {
+      msg.textContent = 'Impossibile verificare: controlla la connessione.';
+    }
+    btn.disabled = false;
+  }
+
+  async function initLock() {
+    document.getElementById('pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') submitPin(); });
+    const saved = localStorage.getItem(PIN_KEY);
+    if (saved) {
+      try {
+        if (await verifyPin(saved)) { sessionPin = saved; hideLock(); return; }
+        localStorage.removeItem(PIN_KEY);
+      } catch (e) {}
+    }
+    showLock('');
+  }
+
+  window.onload = () => {
     let savedUrl = localStorage.getItem(STORAGE_KEY_URL);
     if (!savedUrl) {
       savedUrl = DEFAULT_SCRIPT_URL;
       localStorage.setItem(STORAGE_KEY_URL, savedUrl);
     }
-    const urlInput = document.getElementById('scriptUrlInput');
-    if (urlInput) urlInput.value = savedUrl;
+    document.getElementById('scriptUrlInput').value = savedUrl;
     renderArchive();
-    attachFileListeners();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initApp);
-  } else {
-    initApp();
-  }
-
-  function startReturnPolling(reason) {
-    let ticks = 0;
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(() => {
-      ticks++;
-      const input = document.getElementById('cameraInput');
-      const count = input && input.files ? input.files.length : 0;
-      if (count > 0) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-        checkInputFiles(reason + '#' + ticks);
-      } else if (ticks >= 10) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
-    }, 400);
-  }
-
-  window.addEventListener('pageshow', () => startReturnPolling('pageshow'));
-  window.addEventListener('focus', () => startReturnPolling('focus'));
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) startReturnPolling('visibility');
-  });
-
-  function attachFileListeners() {
-    const input = document.getElementById('cameraInput');
-    if (!input || input.dataset.bound === '1') return;
-    input.dataset.bound = '1';
-    input.addEventListener('change', () => checkInputFiles('change'));
-    input.addEventListener('input', () => checkInputFiles('input'));
-    input.addEventListener('click', () => {
-      lastFileSignature = '';
-    });
-  }
+    initLock();
+  };
 
   function setStatus(text, isError = false) {
     const el = document.getElementById('statusMsg');
-    if (!el) return;
     el.innerText = text;
     el.style.color = isError ? 'var(--danger)' : 'var(--muted)';
   }
@@ -264,7 +300,7 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Impossibile decodificare immagine scattata.'));
+      img.onerror = () => reject(new Error('Impossibile decodificare l\'immagine scattata.'));
       img.src = url;
     });
   }
@@ -292,27 +328,14 @@
     }
   }
 
-  async function forceAnalyzeCurrentFile() {
-    const input = document.getElementById('cameraInput');
-    if (!input || !input.files || !input.files[0]) {
-      return alert('Seleziona prima una foto con il pulsante qui sopra.');
-    }
-    lastFileSignature = '';
-    await checkInputFiles('manual');
-  }
-
-  async function checkInputFiles(source) {
+  async function onFileSelected(event) {
     if (isProcessingFile) return;
-    const input = document.getElementById('cameraInput');
+    const input = event.target;
     const file = input && input.files && input.files[0];
     if (!file) return;
 
-    const sig = (file.name || 'img') + '_' + (file.size || 0) + '_' + (file.lastModified || 0);
-    if (sig === lastFileSignature) return;
-    lastFileSignature = sig;
-
     isProcessingFile = true;
-    setStatus('Foto rilevata (' + source + '): ' + (file.name || 'immagine') + ' (' + Math.round((file.size || 0)/1024) + ' KB)...');
+    setStatus('Foto acquisita: preparazione anteprima e invio...');
 
     try {
       const dataUrl = await compressImage(file);
@@ -329,6 +352,7 @@
       setStatus('Errore acquisizione foto: ' + err.message, true);
       alert('Errore acquisizione foto: ' + err.message);
     } finally {
+      input.value = '';
       isProcessingFile = false;
     }
   }
@@ -346,7 +370,7 @@
       const response = await fetch(scriptUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ imageBase64: base64Image })
+        body: JSON.stringify({ imageBase64: base64Image, pin: getPin() })
       });
 
       const rawResponseText = await response.text();
@@ -357,13 +381,16 @@
         throw new Error('Risposta non JSON dal server: ' + rawResponseText.slice(0, 180));
       }
 
-      if (result.error) throw new Error(result.error);
+      if (result.error) {
+        if (result.error === 'PIN errato') lockApp('PIN non più valido.');
+        throw new Error(result.error);
+      }
 
       populateForm(result);
       setStatus('Analisi completata: verifica i campi qui sotto.');
     } catch (err) {
-      setStatus('Errore durante analisi: ' + err.message, true);
-      alert('Errore durante analisi: ' + err.message);
+      setStatus('Errore durante l\'analisi: ' + err.message, true);
+      alert('Errore durante l\'analisi: ' + err.message);
     } finally {
       loader.style.display = 'none';
     }
@@ -373,6 +400,8 @@
     document.getElementById('docFornitore').value = data.fornitore || '';
     document.getElementById('docData').value = data.data || new Date().toISOString().split('T')[0];
     document.getElementById('docNumero').value = data.numero_documento || '';
+    document.getElementById('docImponibile').value = data.totale_imponibile || '';
+    document.getElementById('docTotale').value = data.totale_documento || '';
 
     const container = document.getElementById('itemsContainer');
     container.innerHTML = '';
@@ -381,41 +410,65 @@
     items.forEach(item => addItemRow(item));
 
     document.getElementById('reviewCard').classList.remove('hidden');
+    checkTotals();
   }
 
   function addItemRow(item = {}) {
     const container = document.getElementById('itemsContainer');
     const div = document.createElement('div');
     div.className = 'item-row';
-    const hasLotto = item.lotto && item.lotto.trim() !== '';
+    const hasLotto = item.lotto && String(item.lotto).trim() !== '';
+    const v = (k) => escapeHtml(item[k] == null ? '' : item[k]);
 
     div.innerHTML = `
       <div class="item-header">
         <span style="font-weight:600; font-size:0.85rem; color:var(--accent);">Articolo</span>
         ${!hasLotto ? '<span class="badge-warn">⚠️ Verifica Lotto</span>' : ''}
-        <button class="btn btn-danger" onclick="this.closest('.item-row').remove()">Elimina</button>
+        <button class="btn btn-danger" onclick="this.closest('.item-row').remove(); checkTotals();">Elimina</button>
       </div>
       <label>Prodotto</label>
-      <input type="text" class="p-nome" value="${escapeHtml(item.nome || '')}" placeholder="Es. Caffè in grani 1kg" />
+      <input type="text" class="p-nome" value="${v('nome')}" placeholder="Es. Caffè in grani 1kg" />
       <div class="grid-3">
-        <div>
-          <label>Qtà</label>
-          <input type="text" class="p-qta" value="${escapeHtml(item.quantita || '')}" placeholder="1" />
-        </div>
-        <div>
-          <label>Prezzo (€)</label>
-          <input type="text" class="p-prezzo" value="${escapeHtml(item.prezzo_unitario || '')}" placeholder="0.00" />
-        </div>
-        <div>
-          <label>Lotto HACCP</label>
-          <input type="text" class="p-lotto" value="${escapeHtml(item.lotto || '')}" placeholder="Lotto..." />
-        </div>
+        <div><label>Colli</label><input type="text" class="p-colli" value="${v('colli')}" placeholder="1" /></div>
+        <div><label>Pezzi/collo</label><input type="text" class="p-pezzi" value="${v('pezzi_per_collo')}" placeholder="16" /></div>
+        <div><label>Prezzo collo €</label><input type="text" class="p-prezzo" value="${v('prezzo_collo')}" placeholder="0.00" /></div>
       </div>
-      <label>Scadenza (opzionale)</label>
-      <input type="text" class="p-scadenza" value="${escapeHtml(item.scadenza || '')}" placeholder="GG/MM/AAAA" />
+      <div class="grid-3">
+        <div><label>Sconto %</label><input type="text" class="p-sconto" value="${v('sconto_percentuale')}" placeholder="0" /></div>
+        <div><label>IVA %</label><input type="text" class="p-iva" value="${v('iva_percentuale')}" placeholder="10" /></div>
+        <div><label>Importo €</label><input type="text" class="p-importo" value="${v('importo')}" placeholder="0.00" /></div>
+      </div>
+      <div class="grid-2">
+        <div><label>Lotto HACCP</label><input type="text" class="p-lotto" value="${v('lotto')}" placeholder="Lotto..." /></div>
+        <div><label>Scadenza</label><input type="text" class="p-scadenza" value="${v('scadenza')}" placeholder="GG/MM/AAAA" /></div>
+      </div>
     `;
     container.appendChild(div);
   }
+
+  function num(v) {
+    const n = parseFloat(String(v || '').replace(',', '.'));
+    return isNaN(n) ? 0 : n;
+  }
+
+  function checkTotals() {
+    const el = document.getElementById('totalsCheck');
+    const imp = document.getElementById('docImponibile').value.trim();
+    if (!imp) { el.textContent = ''; return; }
+    let sum = 0;
+    document.querySelectorAll('#itemsContainer .p-importo').forEach(i => sum += num(i.value));
+    if (Math.abs(sum - num(imp)) < 0.02) {
+      el.style.color = 'var(--success)';
+      el.textContent = '✔ Somma righe ' + sum.toFixed(2) + ' = imponibile: i dati tornano.';
+    } else {
+      el.style.color = 'var(--warning)';
+      el.textContent = '⚠️ Somma righe ' + sum.toFixed(2) + ' ≠ imponibile ' + num(imp).toFixed(2) + ': controlla le righe.';
+    }
+  }
+
+  document.addEventListener('input', (e) => {
+    if (e.target.matches && e.target.matches('.p-importo, #docImponibile')) checkTotals();
+  });
 
   function addEmptyItem() {
     addItemRow({});
@@ -430,17 +483,22 @@
     if (rows.length === 0) return alert('Aggiungi almeno un prodotto.');
 
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    const g = (row, c) => row.querySelector(c).value.trim();
 
     rows.forEach(row => {
       archive.unshift({
         data: dataDoc,
         fornitore: fornitore,
         numeroDoc: numeroDoc,
-        prodotto: row.querySelector('.p-nome').value.trim(),
-        quantita: row.querySelector('.p-qta').value.trim(),
-        prezzo: row.querySelector('.p-prezzo').value.trim(),
-        lotto: row.querySelector('.p-lotto').value.trim(),
-        scadenza: row.querySelector('.p-scadenza').value.trim()
+        prodotto: g(row, '.p-nome'),
+        colli: g(row, '.p-colli'),
+        pezzi: g(row, '.p-pezzi'),
+        prezzo: g(row, '.p-prezzo'),
+        sconto: g(row, '.p-sconto'),
+        iva: g(row, '.p-iva'),
+        importo: g(row, '.p-importo'),
+        lotto: g(row, '.p-lotto'),
+        scadenza: g(row, '.p-scadenza')
       });
     });
 
@@ -448,7 +506,6 @@
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
-    lastFileSignature = '';
     setStatus('Carico salvato in archivio.');
     renderArchive();
     alert('Carico salvato in archivio!');
@@ -461,12 +518,15 @@
     tbody.innerHTML = '';
 
     archive.slice(0, 30).forEach(r => {
+      const colli = r.colli != null ? r.colli : r.quantita;
+      const qta = colli ? colli + (r.pezzi ? ' x ' + r.pezzi : '') : '';
+      const importo = r.importo || r.prezzo;
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td>${escapeHtml(r.data)}</td>
         <td><b>${escapeHtml(r.fornitore)}</b></td>
-        <td>${escapeHtml(r.prodotto)} <span style="color:var(--muted);">(${escapeHtml(r.quantita)})</span></td>
-        <td>${r.prezzo ? '€ ' + escapeHtml(r.prezzo) : '-'}</td>
+        <td>${escapeHtml(r.prodotto)} <span style="color:var(--muted);">(${escapeHtml(qta)})</span></td>
+        <td>${importo ? '€ ' + escapeHtml(importo) : '-'}</td>
         <td style="color:${r.lotto ? 'var(--success)' : 'var(--warning)'}; font-weight:600;">${escapeHtml(r.lotto || 'Mancante')}</td>
       `;
       tbody.appendChild(tr);
@@ -477,19 +537,21 @@
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     if (archive.length === 0) return alert('Nessun dato da esportare.');
 
-    const headers = ['Data', 'Fornitore', 'N_Documento', 'Prodotto', 'Quantita', 'Prezzo_Unitario', 'Lotto', 'Scadenza'];
+    const headers = ['Data', 'Fornitore', 'N_Documento', 'Prodotto', 'Colli', 'Pezzi_per_collo', 'Prezzo_collo', 'Sconto_%', 'IVA_%', 'Importo', 'Lotto', 'Scadenza'];
+    const dec = (v) => String(v == null ? '' : v).replace('.', ',');
     const rows = archive.map(r => [
-      r.data, r.fornitore, r.numeroDoc, r.prodotto, r.quantita,
-      (r.prezzo || '').replace('.', ','),
+      r.data, r.fornitore, r.numeroDoc, r.prodotto,
+      r.colli != null ? r.colli : r.quantita, r.pezzi,
+      dec(r.prezzo), dec(r.sconto), dec(r.iva), dec(r.importo),
       r.lotto, r.scadenza
-    ].map(val => '"' + String(val || '').replace(/"/g, '""') + '"').join(';'));
+    ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));
 
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+    const csvContent = '\ufeff' + [headers.join(';'), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'Carico_Merce_Bar_' + new Date().toISOString().split('T')[0] + '.csv';
+    link.download = `Carico_Merce_Bar_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
   }
 
