@@ -98,6 +98,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Carico Merce">
+  <link rel="manifest" href="manifest.json">
 </head>
 <body>
 
@@ -272,6 +273,7 @@
     document.getElementById('scriptUrlInput').value = savedUrl;
     renderArchive();
     initLock();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   };
 
   function setStatus(text, isError = false) {
