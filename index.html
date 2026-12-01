@@ -92,6 +92,12 @@
     #lockScreen input[type=password] { width: 200px; text-align: center; font-size: 1.6rem; letter-spacing: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
     #lockMsg { min-height: 1.2em; font-size: 0.9rem; color: var(--warning); }
   </style>
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAADL0lEQVR42u3dIW4bURSG0fhpNhBFsgICwrKC8hLjsqyiOyjODrqKsOKS8q7ALKCoaygosBSQSiM3fjPz7r3nw1GbeXPmH5u0u+ub2yvpvTVHIIAEkAASQBJAAkgACSAJIAEkgASQBJAAEkACSAJIAAkgASSAJIAEkAASQBJAAkgACSAJIAEkgASQBJAAEkACSABJAC3U5x+/HMJMO//Q+Jl0vn68cyYW6P3DY4osUJ93limyQBd94jFFFqgPC1NkgS4aFVNkgfogqDxFdQF134+ajBo9I/+ZFqgEncpT1OgxRRZo0JtaYYryA9p8D3IzavR4o1mgGLct5RQ1ekyRBQp2kzJNUaPH72mBot6SBFMUHlCCpzk0o0aPq6i4QCm/0UScokaP68qzQA/PL/M/cNhPHf+6p28/e/1RXz596PiLff/9Z/4Hjo/3g9yyKYSbJfSM3GE/zRt6PbHNJbUQeg77qY6e/7rkM5+9nAt0Jp2rwp0u/5w12mqKGj1RGI05RW1MPQXfWZcfyCaGWtAHzhQN0gaAZh4Uw3PhFK0/Qm0QPej0YrSyoTbIcTAR9NwmR5D+e36eBXqzrvQs9Byu+RabRrhgxZ2iRo9PRWEWCJ3VDvmYEtDrwJK09Akn/wx0uk6MQtPZ/mu8QYrrZghAJMV1MxYgksK5GRSQD0mB6AwNyCAN7iYGoLKSxncTDFARSYHcRAWU9UNSRDqxAeUYpLhukgAKKimBm2yAorzaMtHJCWjMQcrnJjmgQSQldlMF0CaSKrgpB2idD0ml6BQFtNCdLkjnlP/yUgAJIAEkgCSABJAAEkASQAJIAAkgCSABJIAEkASQABJAAkgASQAJIAEkgCSABJAAEkASQAJIAAkgCSABJIAEkACSABJAAkgASQAJIAEkgCSABJAAEkASQAJINQEdH++deLJztkACSHUAeYslO+GW/grp8QqTV5gRSnqqrdTV0tO9afNrfnh+cfvjPoqt+PXTE3iB/j0FaxTuqdtd39y6H/I1XgAJIAEkASSABJAAkgASQAJIAEkACSABJIAkgASQABJAAkgCSAAJIAEkASSABJAAkgBS9/4C1ZcUbvYAun0AAAAASUVORK5CYII=">
+  <link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAADL0lEQVR42u3dIW4bURSG0fhpNhBFsgICwrKC8hLjsqyiOyjODrqKsOKS8q7ALKCoaygosBSQSiM3fjPz7r3nw1GbeXPmH5u0u+ub2yvpvTVHIIAEkAASQBJAAkgACSAJIAEkgASQBJAAEkACSAJIAAkgASSAJIAEkAASQBJAAkgACSAJIAEkgASQBJAAEkACSABJAC3U5x+/HMJMO//Q+Jl0vn68cyYW6P3DY4osUJ93limyQBd94jFFFqgPC1NkgS4aFVNkgfogqDxFdQF134+ajBo9I/+ZFqgEncpT1OgxRRZo0JtaYYryA9p8D3IzavR4o1mgGLct5RQ1ekyRBQp2kzJNUaPH72mBot6SBFMUHlCCpzk0o0aPq6i4QCm/0UScokaP68qzQA/PL/M/cNhPHf+6p28/e/1RXz596PiLff/9Z/4Hjo/3g9yyKYSbJfSM3GE/zRt6PbHNJbUQeg77qY6e/7rkM5+9nAt0Jp2rwp0u/5w12mqKGj1RGI05RW1MPQXfWZcfyCaGWtAHzhQN0gaAZh4Uw3PhFK0/Qm0QPej0YrSyoTbIcTAR9NwmR5D+e36eBXqzrvQs9Byu+RabRrhgxZ2iRo9PRWEWCJ3VDvmYEtDrwJK09Akn/wx0uk6MQtPZ/mu8QYrrZghAJMV1MxYgksK5GRSQD0mB6AwNyCAN7iYGoLKSxncTDFARSYHcRAWU9UNSRDqxAeUYpLhukgAKKimBm2yAorzaMtHJCWjMQcrnJjmgQSQldlMF0CaSKrgpB2idD0ml6BQFtNCdLkjnlP/yUgAJIAEkgCSABJAAEkASQAJIAAkgCSABJIAEkASQABJAAkgASQAJIAEkgCSABJAAEkASQAJIAAkgCSABJIAEkACSABJAAkgASQAJIAEkgCSABJAAEkASQAJINQEdH++deLJztkACSHUAeYslO+GW/grp8QqTV5gRSnqqrdTV0tO9afNrfnh+cfvjPoqt+PXTE3iB/j0FaxTuqdtd39y6H/I1XgAJIAEkASSABJAAkgASQAJIAEkACSABJIAkgASQABJAAkgCSAAJIAEkASSABJAAkgBS9/4C1ZcUbvYAun0AAAAASUVORK5CYII=">
+  <meta name="theme-color" content="#111318">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Carico Merce">
 </head>
 <body>
 
@@ -234,6 +240,7 @@
         sessionPin = pin;
         if (document.getElementById('rememberPin').checked) localStorage.setItem(PIN_KEY, pin);
         hideLock();
+        syncPending();
       } else {
         msg.textContent = 'PIN errato.';
         document.getElementById('pinInput').value = '';
@@ -249,7 +256,7 @@
     const saved = localStorage.getItem(PIN_KEY);
     if (saved) {
       try {
-        if (await verifyPin(saved)) { sessionPin = saved; hideLock(); return; }
+        if (await verifyPin(saved)) { sessionPin = saved; hideLock(); syncPending(); return; }
         localStorage.removeItem(PIN_KEY);
       } catch (e) {}
     }
@@ -474,7 +481,7 @@
     addItemRow({});
   }
 
-  function saveDelivery() {
+  async function saveDelivery() {
     const fornitore = document.getElementById('docFornitore').value.trim();
     const dataDoc = document.getElementById('docData').value;
     const numeroDoc = document.getElementById('docNumero').value.trim();
@@ -485,30 +492,62 @@
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     const g = (row, c) => row.querySelector(c).value.trim();
 
-    rows.forEach(row => {
-      archive.unshift({
-        data: dataDoc,
-        fornitore: fornitore,
-        numeroDoc: numeroDoc,
-        prodotto: g(row, '.p-nome'),
-        colli: g(row, '.p-colli'),
-        pezzi: g(row, '.p-pezzi'),
-        prezzo: g(row, '.p-prezzo'),
-        sconto: g(row, '.p-sconto'),
-        iva: g(row, '.p-iva'),
-        importo: g(row, '.p-importo'),
-        lotto: g(row, '.p-lotto'),
-        scadenza: g(row, '.p-scadenza')
-      });
-    });
+    const nuovi = Array.from(rows).map(row => ({
+      data: dataDoc,
+      fornitore: fornitore,
+      numeroDoc: numeroDoc,
+      prodotto: g(row, '.p-nome'),
+      colli: g(row, '.p-colli'),
+      pezzi: g(row, '.p-pezzi'),
+      prezzo: g(row, '.p-prezzo'),
+      sconto: g(row, '.p-sconto'),
+      iva: g(row, '.p-iva'),
+      importo: g(row, '.p-importo'),
+      lotto: g(row, '.p-lotto'),
+      scadenza: g(row, '.p-scadenza'),
+      sync: false
+    }));
 
-    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(archive));
+    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(nuovi.concat(archive)));
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
-    setStatus('Carico salvato in archivio.');
     renderArchive();
-    alert('Carico salvato in archivio!');
+
+    setStatus('Salvato sul telefono. Invio a Google Fogli...');
+    const r = await syncPending();
+    if (r.ok) {
+      setStatus('Salvato e inviato a Google Fogli (' + r.n + ' righe).');
+      alert('Carico salvato anche su Google Fogli!');
+    } else {
+      setStatus('Salvato sul telefono. Invio a Fogli non riuscito: ' + r.error + ' (riprovo alla prossima apertura).', true);
+      alert('Salvato sul telefono, ma non su Google Fogli: ' + r.error);
+    }
+  }
+
+  async function syncPending() {
+    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    const pending = archive.filter(r => r.sync === false);
+    if (pending.length === 0) return { ok: true, n: 0 };
+    const url = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'save', pin: getPin(), rows: pending.slice().reverse() })
+      });
+      const j = JSON.parse(await resp.text());
+      if (j.error) {
+        if (j.error === 'PIN errato') lockApp('PIN non più valido.');
+        return { ok: false, error: j.error };
+      }
+      const fresh = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+      fresh.forEach(r => { if (r.sync === false) r.sync = true; });
+      localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(fresh));
+      return { ok: true, n: pending.length };
+    } catch (e) {
+      return { ok: false, error: e.message || 'connessione assente' };
+    }
   }
 
   function renderArchive() {
