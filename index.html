@@ -132,7 +132,7 @@
 
   <!-- SCATTO FOTO -->
   <div class="card">
-    <label for="cameraInput" class="btn btn-primary" style="margin-top:0;">📸 Scatta / Carica Foto Fattura o DDT</label>
+    <label for="cameraInput" class="btn btn-primary" style="margin-top:0; padding:22px 14px; font-size:1.15rem;">📸 Scatta / Carica Foto Fattura o DDT</label>
     <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" onchange="onFileSelected(event)" oninput="onFileSelected(event)" />
     <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
     <div style="text-align:center;">
@@ -181,6 +181,7 @@
       <button class="icon-btn" style="border-color:var(--success); color:var(--success);" onclick="exportCSV()">📥 Scarica Excel/CSV</button>
     </div>
     <div style="overflow-x:auto;">
+      <input type="search" id="archiveSearch" placeholder="🔍 Cerca fornitore, prodotto, lotto, data..." oninput="renderArchive()" style="margin-bottom:10px;" />
       <table id="archiveTable">
         <thead>
           <tr>
@@ -189,10 +190,15 @@
             <th>Prodotto</th>
             <th>Prezzo</th>
             <th>Lotto</th>
+            <th></th>
           </tr>
         </thead>
         <tbody id="archiveBody"></tbody>
       </table>
+    </div>
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button class="btn btn-outline" style="margin-top:0;" onclick="backupJSON()">💾 Backup</button>
+      <label class="btn btn-outline" style="margin-top:0;">♻️ Ripristina<input type="file" accept=".json,application/json" hidden onchange="restoreJSON(event)"></label>
     </div>
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
@@ -405,7 +411,11 @@
     }
   }
 
-  function populateForm(data) {
+  let editId = null;
+  function uid() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function populateForm(data, editing) {
+    editId = editing || null;
     document.getElementById('docFornitore').value = data.fornitore || '';
     document.getElementById('docData').value = data.data || new Date().toISOString().split('T')[0];
     document.getElementById('docNumero').value = data.numero_documento || '';
@@ -420,6 +430,7 @@
 
     document.getElementById('reviewCard').classList.remove('hidden');
     checkTotals();
+    checkRows();
   }
 
   function addItemRow(item = {}) {
@@ -491,31 +502,37 @@
     const rows = document.querySelectorAll('#itemsContainer .item-row');
     if (rows.length === 0) return alert('Aggiungi almeno un prodotto.');
 
-    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
-    const g = (row, c) => row.querySelector(c).value.trim();
+    let archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    const editing = editId;
 
+    if (!editing && numeroDoc) {
+      const dup = archive.some(r => (r.numeroDoc || '').toLowerCase() === numeroDoc.toLowerCase() &&
+                                    (r.fornitore || '').toLowerCase() === fornitore.toLowerCase());
+      if (dup && !confirm('Esiste già un carico di "' + fornitore + '" con numero ' + numeroDoc + '. Salvarlo comunque?')) return;
+    }
+    if (editing) archive = archive.filter(r => r.id !== editing);
+
+    const g = (row, c) => row.querySelector(c).value.trim();
     const nuovi = Array.from(rows).map(row => ({
-      data: dataDoc,
-      fornitore: fornitore,
-      numeroDoc: numeroDoc,
-      prodotto: g(row, '.p-nome'),
-      colli: g(row, '.p-colli'),
-      pezzi: g(row, '.p-pezzi'),
-      prezzo: g(row, '.p-prezzo'),
-      sconto: g(row, '.p-sconto'),
-      iva: g(row, '.p-iva'),
-      importo: g(row, '.p-importo'),
-      lotto: g(row, '.p-lotto'),
-      scadenza: g(row, '.p-scadenza'),
-      sync: false
+      id: uid(),
+      data: dataDoc, fornitore: fornitore, numeroDoc: numeroDoc,
+      prodotto: g(row, '.p-nome'), colli: g(row, '.p-colli'), pezzi: g(row, '.p-pezzi'),
+      prezzo: g(row, '.p-prezzo'), sconto: g(row, '.p-sconto'), iva: g(row, '.p-iva'),
+      importo: g(row, '.p-importo'), lotto: g(row, '.p-lotto'), scadenza: g(row, '.p-scadenza'),
+      sync: editing ? true : false
     }));
 
     localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(nuovi.concat(archive)));
+    editId = null;
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
     renderArchive();
 
+    if (editing) {
+      setStatus('Modifica salvata sul telefono (il Foglio Google non viene cambiato).');
+      return alert('Modifica salvata sul telefono.');
+    }
     setStatus('Salvato sul telefono. Invio a Google Fogli...');
     const r = await syncPending();
     if (r.ok) {
@@ -554,11 +571,19 @@
 
   function renderArchive() {
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
-    document.getElementById('countRecords').innerText = archive.length;
+    let changed = false;
+    archive.forEach(r => { if (!r.id) { r.id = uid(); changed = true; } });
+    if (changed) localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(archive));
+
+    const q = (document.getElementById('archiveSearch').value || '').toLowerCase().trim();
+    const list = q
+      ? archive.filter(r => [r.data, r.fornitore, r.numeroDoc, r.prodotto, r.lotto].join(' ').toLowerCase().includes(q))
+      : archive;
+    document.getElementById('countRecords').innerText = q ? list.length + ' / ' + archive.length : archive.length;
+
     const tbody = document.getElementById('archiveBody');
     tbody.innerHTML = '';
-
-    archive.slice(0, 30).forEach(r => {
+    list.slice(0, q ? 200 : 30).forEach(r => {
       const colli = r.colli != null ? r.colli : r.quantita;
       const qta = colli ? colli + (r.pezzi ? ' x ' + r.pezzi : '') : '';
       const importo = r.importo || r.prezzo;
@@ -569,10 +594,76 @@
         <td>${escapeHtml(r.prodotto)} <span style="color:var(--muted);">(${escapeHtml(qta)})</span></td>
         <td>${importo ? '€ ' + escapeHtml(importo) : '-'}</td>
         <td style="color:${r.lotto ? 'var(--success)' : 'var(--warning)'}; font-weight:600;">${escapeHtml(r.lotto || 'Mancante')}</td>
-      `;
+        <td style="white-space:nowrap;">
+          <button class="btn btn-outline" style="margin:0; padding:6px 8px; width:auto;" onclick="editRecord('${r.id}')" aria-label="Modifica">✏️</button>
+          <button class="btn btn-danger" style="width:auto;" onclick="deleteRecord('${r.id}')" aria-label="Elimina">🗑</button>
+        </td>`;
       tbody.appendChild(tr);
     });
   }
+
+  function editRecord(id) {
+    const r = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]').find(x => x.id === id);
+    if (!r) return;
+    populateForm({
+      fornitore: r.fornitore, data: r.data, numero_documento: r.numeroDoc,
+      prodotti: [{ nome: r.prodotto, colli: r.colli, pezzi_per_collo: r.pezzi, prezzo_collo: r.prezzo,
+                   sconto_percentuale: r.sconto, iva_percentuale: r.iva, importo: r.importo,
+                   lotto: r.lotto, scadenza: r.scadenza }]
+    }, id);
+    setStatus('Stai modificando una riga: tocca "Conferma e Salva" per applicare.');
+    document.getElementById('reviewCard').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function deleteRecord(id) {
+    if (!confirm('Eliminare questa riga dall\'archivio del telefono? (Il Foglio Google non cambia)')) return;
+    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]').filter(r => r.id !== id);
+    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(archive));
+    renderArchive();
+  }
+
+  function backupJSON() {
+    const data = localStorage.getItem(STORAGE_KEY_DATA) || '[]';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    a.download = 'backup_carico_merce_' + new Date().toISOString().split('T')[0] + '.json';
+    a.click();
+  }
+
+  function restoreJSON(ev) {
+    const f = ev.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const incoming = JSON.parse(rd.result);
+        if (!Array.isArray(incoming)) throw new Error('formato non valido');
+        const cur = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+        const ids = new Set(cur.map(r => r.id).filter(Boolean));
+        let n = 0;
+        incoming.forEach(r => { if (!r.id) r.id = uid(); if (!ids.has(r.id)) { cur.push(r); ids.add(r.id); n++; } });
+        localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(cur));
+        renderArchive();
+        alert('Ripristinate ' + n + ' righe.');
+      } catch (e) { alert('File di backup non valido.'); }
+    };
+    rd.readAsText(f);
+    ev.target.value = '';
+  }
+
+  function checkRows() {
+    document.querySelectorAll('#itemsContainer .item-row').forEach(row => {
+      const c = num(row.querySelector('.p-colli').value), p = num(row.querySelector('.p-prezzo').value);
+      const sc = num(row.querySelector('.p-sconto').value), imp = row.querySelector('.p-importo');
+      let bad = false, atteso = 0;
+      if (c && p && imp.value.trim()) { atteso = c * p * (1 - sc / 100); bad = Math.abs(atteso - num(imp.value)) > 0.02; }
+      imp.style.borderColor = bad ? 'var(--warning)' : '';
+      imp.title = bad ? 'Calcolo atteso: ' + atteso.toFixed(2) : '';
+    });
+  }
+  document.addEventListener('input', (e) => {
+    if (e.target.closest && e.target.closest('.item-row')) checkRows();
+  });
 
   function exportCSV() {
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
