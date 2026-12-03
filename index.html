@@ -171,7 +171,11 @@
     <div id="itemsContainer"></div>
 
     <button class="btn btn-outline" onclick="addEmptyItem()">+ Aggiungi Riga Prodotto</button>
-    <button class="btn btn-success" onclick="saveDelivery()">✅ Conferma e Salva in Archivio</button>
+    <div style="margin-top:14px; display:flex; flex-direction:column; gap:10px; font-size:0.95rem;">
+      <label style="display:flex; gap:10px; align-items:center;"><input type="checkbox" id="saveTel" checked onchange="saveModePersist()" style="width:22px; height:22px;"> 📱 Salva sul telefono</label>
+      <label style="display:flex; gap:10px; align-items:center;"><input type="checkbox" id="saveDrive" checked onchange="saveModePersist()" style="width:22px; height:22px;"> ☁️ Salva su Drive (Foglio Google) <span id="driveNote" style="color:var(--muted); font-size:0.8rem;"></span></label>
+    </div>
+    <button class="btn btn-success" onclick="saveDelivery()">✅ Conferma e Salva</button>
   </div>
 
   <!-- ARCHIVIO E ESPORTAZIONE -->
@@ -180,8 +184,12 @@
       <h3 style="margin:0; font-size:1rem;">Archivio Carichi (<span id="countRecords">0</span>)</h3>
       <button class="icon-btn" style="border-color:var(--success); color:var(--success);" onclick="exportCSV()">📥 Scarica Excel/CSV</button>
     </div>
+    <input type="text" id="archiveSearch" placeholder="🔍 Cerca fornitore, prodotto, lotto, data..." oninput="renderArchive()" style="width:100%; margin:14px 0 8px;" />
+    <div id="cloudRow" style="display:none; gap:8px; margin-bottom:10px;">
+      <button class="btn btn-outline" style="margin-top:0; font-size:0.85rem;" onclick="cloudSearch()">☁️ Cerca nel Foglio</button>
+      <button class="btn btn-outline" style="margin-top:0; font-size:0.85rem;" onclick="cloudRestore()">⬇️ Scarica storico</button>
+    </div>
     <div style="overflow-x:auto;">
-      <input type="search" id="archiveSearch" placeholder="🔍 Cerca fornitore, prodotto, lotto, data..." oninput="renderArchive()" style="margin-bottom:10px;" />
       <table id="archiveTable">
         <thead>
           <tr>
@@ -197,9 +205,14 @@
       </table>
     </div>
     <div style="display:flex; gap:8px; margin-top:12px;">
-      <button class="btn btn-outline" style="margin-top:0;" onclick="backupJSON()">💾 Backup</button>
+      <button class="btn btn-outline" style="margin-top:0;" onclick="backupJSON()">💾 Backup su file</button>
       <label class="btn btn-outline" style="margin-top:0;">♻️ Ripristina<input type="file" accept=".json,application/json" hidden onchange="restoreJSON(event)"></label>
     </div>
+    <div style="display:flex; gap:8px; margin-top:8px;">
+      <button class="btn btn-outline" style="margin-top:0;" onclick="shareCSV()">📤 Condividi CSV</button>
+      <button class="btn btn-outline" style="margin-top:0;" onclick="shareBackup()">📤 Condividi backup</button>
+    </div>
+    <p style="font-size:0.78rem; color:var(--muted); margin:8px 0 0;">Condividi apre il menu del telefono: scegli Drive, email o WhatsApp. Il backup si reimporta con Ripristina. Il backup salva un file nei Download del telefono. L'archivio permanente è il Foglio Google su Drive.</p>
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
@@ -209,6 +222,7 @@
   const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
   let isProcessingFile = false;
 
+  let userTipo = '', rimaste = null;
   const PIN_KEY = 'bar_pin_v1';
   let sessionPin = '';
   function getPin() { return sessionPin; }
@@ -218,7 +232,12 @@
     document.getElementById('lockMsg').textContent = msg || '';
     document.getElementById('pinInput').value = '';
   }
-  function hideLock() { document.getElementById('lockScreen').style.display = 'none'; }
+  function hideLock() {
+    document.getElementById('lockScreen').style.display = 'none';
+    document.getElementById('cloudRow').style.display = userTipo === 'admin' ? 'flex' : 'none';
+    applySaveMode();
+    if (userTipo === 'prova') setStatus('Versione di prova: ' + rimaste + ' letture rimaste.');
+  }
   function lockApp(msg) {
     sessionPin = '';
     localStorage.removeItem(PIN_KEY);
@@ -233,6 +252,7 @@
       body: JSON.stringify({ action: 'check', pin: pin })
     });
     const j = await r.json();
+    if (j.ok === true) { userTipo = j.tipo || ''; rimaste = j.rimaste; }
     return j.ok === true;
   }
 
@@ -396,13 +416,19 @@
         throw new Error('Risposta non JSON dal server: ' + rawResponseText.slice(0, 180));
       }
 
+      if (result.error === 'LIMITE') {
+        sessionPin = '';
+        showLock('Prova terminata: inserisci la chiave di attivazione per continuare.');
+        throw new Error('prova terminata');
+      }
       if (result.error) {
         if (result.error === 'PIN errato') lockApp('PIN non più valido.');
         throw new Error(result.error);
       }
 
+      if (result._rimaste !== undefined) { rimaste = result._rimaste; delete result._rimaste; }
       populateForm(result);
-      setStatus('Analisi completata: verifica i campi qui sotto.');
+      setStatus('Analisi completata: verifica i campi qui sotto.' + (userTipo === 'prova' ? ' Letture rimaste: ' + rimaste + '.' : ''));
     } catch (err) {
       setStatus('Errore durante l\'analisi: ' + err.message, true);
       alert('Errore durante l\'analisi: ' + err.message);
@@ -494,6 +520,24 @@
     addItemRow({});
   }
 
+  function saveModePersist() {
+    if (userTipo !== 'admin') return;
+    localStorage.setItem('bar_save_mode', JSON.stringify({ tel: document.getElementById('saveTel').checked, drive: document.getElementById('saveDrive').checked }));
+  }
+
+  function applySaveMode() {
+    const tel = document.getElementById('saveTel'), drv = document.getElementById('saveDrive');
+    if (userTipo === 'admin') {
+      let m = { tel: true, drive: true };
+      try { m = JSON.parse(localStorage.getItem('bar_save_mode')) || m; } catch (e) {}
+      tel.checked = m.tel; drv.checked = m.drive; drv.disabled = false;
+      document.getElementById('driveNote').textContent = '';
+    } else {
+      tel.checked = true; drv.checked = false; drv.disabled = true;
+      document.getElementById('driveNote').textContent = '(non disponibile nella prova)';
+    }
+  }
+
   async function saveDelivery() {
     const fornitore = document.getElementById('docFornitore').value.trim();
     const dataDoc = document.getElementById('docData').value;
@@ -502,9 +546,12 @@
     const rows = document.querySelectorAll('#itemsContainer .item-row');
     if (rows.length === 0) return alert('Aggiungi almeno un prodotto.');
 
-    let archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     const editing = editId;
+    const toDrive = !editing && document.getElementById('saveDrive').checked && userTipo === 'admin';
+    const toPhone = editing ? true : document.getElementById('saveTel').checked;
+    if (!toPhone && !toDrive) return alert('Seleziona almeno una destinazione: telefono o Drive.');
 
+    let archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     if (!editing && numeroDoc) {
       const dup = archive.some(r => (r.numeroDoc || '').toLowerCase() === numeroDoc.toLowerCase() &&
                                     (r.fornitore || '').toLowerCase() === fornitore.toLowerCase());
@@ -519,25 +566,45 @@
       prodotto: g(row, '.p-nome'), colli: g(row, '.p-colli'), pezzi: g(row, '.p-pezzi'),
       prezzo: g(row, '.p-prezzo'), sconto: g(row, '.p-sconto'), iva: g(row, '.p-iva'),
       importo: g(row, '.p-importo'), lotto: g(row, '.p-lotto'), scadenza: g(row, '.p-scadenza'),
-      sync: editing ? true : false
+      sync: toDrive ? false : true
     }));
 
-    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(nuovi.concat(archive)));
     editId = null;
     document.getElementById('reviewCard').classList.add('hidden');
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
+
+    // Solo Drive: invio diretto, niente copia sul telefono (se l'invio fallisce la tengo sul telefono)
+    if (!toPhone && toDrive) {
+      setStatus('Invio a Google Fogli...');
+      try {
+        await cloudPost({ action: 'save', pin: getPin(), rows: nuovi.slice().reverse() });
+        setStatus('Inviato a Google Fogli (' + nuovi.length + ' righe). Non salvato sul telefono.');
+        return alert('Carico inviato a Google Fogli.');
+      } catch (e) {
+        localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(nuovi.concat(archive)));
+        renderArchive();
+        setStatus('Invio non riuscito (' + e.message + '): tenuto sul telefono, riprovo alla prossima apertura.', true);
+        return alert('Invio a Drive non riuscito: il carico è stato tenuto sul telefono e verrà inviato appena possibile.');
+      }
+    }
+
+    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(nuovi.concat(archive)));
     renderArchive();
 
     if (editing) {
       setStatus('Modifica salvata sul telefono (il Foglio Google non viene cambiato).');
       return alert('Modifica salvata sul telefono.');
     }
+    if (!toDrive) {
+      setStatus('Salvato sul telefono (non inviato a Drive).');
+      return alert('Carico salvato sul telefono.');
+    }
     setStatus('Salvato sul telefono. Invio a Google Fogli...');
     const r = await syncPending();
     if (r.ok) {
-      setStatus('Salvato e inviato a Google Fogli (' + r.n + ' righe).');
-      alert('Carico salvato anche su Google Fogli!');
+      setStatus('Salvato su telefono e Google Fogli (' + r.n + ' righe).');
+      alert('Carico salvato su telefono e Google Fogli!');
     } else {
       setStatus('Salvato sul telefono. Invio a Fogli non riuscito: ' + r.error + ' (riprovo alla prossima apertura).', true);
       alert('Salvato sul telefono, ma non su Google Fogli: ' + r.error);
@@ -563,7 +630,7 @@
       const fresh = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
       fresh.forEach(r => { if (r.sync === false) r.sync = true; });
       localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(fresh));
-      return { ok: true, n: pending.length };
+      return { ok: true, n: pending.length, locale: j.locale === true };
     } catch (e) {
       return { ok: false, error: e.message || 'connessione assente' };
     }
@@ -688,10 +755,97 @@
   }
 
   function clearArchive() {
-    if (confirm('Vuoi davvero cancellare tutti i carichi salvati su questo telefono?')) {
+    const arch = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    const pend = arch.filter(r => r.sync === false).length;
+    let msg = 'Vuoi cancellare i carichi salvati su questo telefono?';
+    if (userTipo === 'admin') msg += '\nIl Foglio Google su Drive non viene toccato.';
+    if (pend) msg += '\n\n⚠️ ' + pend + ' righe non sono ancora state inviate al Foglio e andrebbero perse.';
+    if (confirm(msg)) {
       localStorage.removeItem(STORAGE_KEY_DATA);
       renderArchive();
     }
+  }
+
+  async function cloudPost(body) {
+    const url = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    const j = JSON.parse(await r.text());
+    if (j.error) throw new Error(j.error);
+    return j;
+  }
+
+  async function cloudSearch() {
+    const q = document.getElementById('archiveSearch').value.trim();
+    if (!q) return alert('Scrivi prima nel box sopra cosa cercare.');
+    setStatus('Cerco nel Foglio Google...');
+    try {
+      const j = await cloudPost({ action: 'list', pin: getPin(), q: q, limit: 200 });
+      const tbody = document.getElementById('archiveBody');
+      tbody.innerHTML = '';
+      (j.rows || []).forEach(r => {
+        const qta = r.colli ? r.colli + (r.pezzi ? ' x ' + r.pezzi : '') : '';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>☁️ ${escapeHtml(r.data)}</td><td><b>${escapeHtml(r.fornitore)}</b></td>
+          <td>${escapeHtml(r.prodotto)} <span style="color:var(--muted);">(${escapeHtml(qta)})</span></td>
+          <td>${r.importo ? '€ ' + escapeHtml(r.importo) : '-'}</td>
+          <td style="color:${r.lotto ? 'var(--success)' : 'var(--warning)'}; font-weight:600;">${escapeHtml(r.lotto || 'Mancante')}</td><td></td>`;
+        tbody.appendChild(tr);
+      });
+      setStatus((j.rows || []).length + ' risultati dal Foglio Google (vista dell\'archivio su Drive).');
+    } catch (e) { setStatus('Ricerca nel Foglio non riuscita: ' + e.message, true); }
+  }
+
+  async function cloudRestore() {
+    if (!confirm('Scaricare sul telefono lo storico dal Foglio Google? Le righe già presenti non vengono duplicate.')) return;
+    setStatus('Scarico lo storico dal Foglio...');
+    try {
+      const j = await cloudPost({ action: 'list', pin: getPin(), limit: 5000 });
+      const cur = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+      const key = r => [r.data, r.fornitore, r.numeroDoc, r.prodotto, r.lotto, r.importo].join('|').toLowerCase();
+      const have = new Set(cur.map(key));
+      let n = 0;
+      (j.rows || []).forEach(r => { if (!have.has(key(r))) { r.id = uid(); r.sync = true; cur.push(r); have.add(key(r)); n++; } });
+      localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(cur));
+      renderArchive();
+      setStatus('Storico scaricato: ' + n + ' righe aggiunte.');
+    } catch (e) { setStatus('Scarico non riuscito: ' + e.message, true); }
+  }
+
+  function buildCsv() {
+    const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    if (archive.length === 0) { alert('Nessun dato da condividere.'); return null; }
+    const headers = ['Data', 'Fornitore', 'N_Documento', 'Prodotto', 'Colli', 'Pezzi_per_collo', 'Prezzo_collo', 'Sconto_%', 'IVA_%', 'Importo', 'Lotto', 'Scadenza'];
+    const dec = (v) => String(v == null ? '' : v).replace('.', ',');
+    const rows = archive.map(r => [
+      r.data, r.fornitore, r.numeroDoc, r.prodotto,
+      r.colli != null ? r.colli : r.quantita, r.pezzi,
+      dec(r.prezzo), dec(r.sconto), dec(r.iva), dec(r.importo), r.lotto, r.scadenza
+    ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));
+    return '\ufeff' + [headers.join(';'), ...rows].join('\n');
+  }
+
+  async function shareFile(name, text, mime, title) {
+    const file = new File([text], name, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: title }); }
+      catch (e) { if (e.name !== 'AbortError') alert('Condivisione non riuscita: ' + e.message); }
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+      a.download = name; a.click();
+      alert('Condivisione non supportata da questo browser: ho scaricato il file nei Download.');
+    }
+  }
+
+  function shareCSV() {
+    const csv = buildCsv();
+    if (csv) shareFile('Carico_Merce_' + new Date().toISOString().split('T')[0] + '.csv', csv, 'text/csv', 'Carico merce');
+  }
+
+  function shareBackup() {
+    const data = localStorage.getItem(STORAGE_KEY_DATA) || '[]';
+    if (data === '[]') return alert('Nessun dato da condividere.');
+    shareFile('backup_carico_merce_' + new Date().toISOString().split('T')[0] + '.json', data, 'application/json', 'Backup carico merce');
   }
 
   function escapeHtml(str) {
