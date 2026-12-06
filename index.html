@@ -418,7 +418,8 @@
 
       if (result.error === 'LIMITE') {
         sessionPin = '';
-        showLock('Prova terminata: inserisci la chiave di attivazione per continuare.');
+        showLock('');
+        document.getElementById('lockMsg').innerHTML = 'Hai usato tutte le scansioni gratuite.<br>Per continuare scrivi a <a href="mailto:telemiki@gmail.com?subject=Richiesta%20chiave%20app%20carico%20merce" style="color:var(--accent);">telemiki@gmail.com</a><br>oppure inserisci qui sopra la nuova chiave.';
         throw new Error('prova terminata');
       }
       if (result.error) {
