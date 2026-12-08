@@ -191,6 +191,9 @@
       <button class="btn btn-outline" style="margin-top:0; font-size:0.85rem;" onclick="cloudSearch()">☁️ Cerca nel Foglio</button>
       <button class="btn btn-outline" style="margin-top:0; font-size:0.85rem;" onclick="cloudRestore()">⬇️ Scarica storico</button>
     </div>
+    <div id="clearSyncedRow" style="display:none; margin-bottom:10px;">
+      <button class="btn btn-outline" style="margin-top:0; font-size:0.85rem;" onclick="clearSynced()">🧹 Svuota elenco (righe già nel Foglio)</button>
+    </div>
     <div style="overflow-x:auto;">
       <table id="archiveTable">
         <thead>
@@ -218,7 +221,7 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 8 dic 2026 (2) · Pulisci campi in alto</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 8 dic 2026 (3) · Svuota elenco</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
@@ -239,6 +242,7 @@
   function hideLock() {
     document.getElementById('lockScreen').style.display = 'none';
     document.getElementById('cloudRow').style.display = canDrive() ? 'flex' : 'none';
+    document.getElementById('clearSyncedRow').style.display = canDrive() ? 'block' : 'none';
     applySaveMode();
     if (userTipo === 'prova') setStatus('Versione di prova: ' + rimaste + ' letture rimaste.');
     if (userTipo === 'cliente') setStatus('Scansioni rimaste questo mese: ' + rimaste + '.');
@@ -680,6 +684,11 @@
 
     const tbody = document.getElementById('archiveBody');
     tbody.innerHTML = '';
+    if (!list.length && !q) {
+      const tr0 = document.createElement('tr');
+      tr0.innerHTML = '<td colspan="6" style="text-align:center; color:var(--muted); padding:18px 6px;">Elenco vuoto sul telefono.' + (canDrive() ? '<br>Per richiamare i carichi usa "Cerca nel Foglio" o "Scarica storico".' : '') + '</td>';
+      tbody.appendChild(tr0);
+    }
     list.slice(0, q ? 200 : 30).forEach(r => {
       const colli = r.colli != null ? r.colli : r.quantita;
       const qta = colli ? colli + (r.pezzi ? ' x ' + r.pezzi : '') : '';
@@ -782,6 +791,28 @@
     link.href = url;
     link.download = `Carico_Merce_Bar_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
+  }
+
+  // Toglie dal telefono solo le righe che risultano già nel Foglio Google; le altre restano
+  async function clearSynced() {
+    if (!canDrive()) return;
+    const arch = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
+    if (!arch.length) return alert('L\'elenco sul telefono è già vuoto.');
+    if (!confirm('Tolgo dal telefono le righe che risultano già nel Foglio Google?\nPer rivederle: "Cerca nel Foglio" o "Scarica storico".')) return;
+    setStatus('Controllo cosa è già nel Foglio Google...');
+    try {
+      const j = await cloudPost({ action: 'list', pin: getPin(), limit: 5000 });
+      const n = v => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(x) ? String(v == null ? '' : v) : String(x); };
+      const key = r => [r.data, r.fornitore, r.numeroDoc, r.prodotto, r.lotto, n(r.importo)].join('|').toLowerCase();
+      const onDrive = new Set((j.rows || []).map(key));
+      const keep = arch.filter(r => r.sync === false || !onDrive.has(key(r)));
+      const removed = arch.length - keep.length;
+      localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(keep));
+      renderArchive();
+      setStatus('Tolte ' + removed + ' righe dal telefono' + (keep.length ? ' (' + keep.length + ' restano: non risultano nel Foglio).' : '.') + ' Per rivederle: "Scarica storico".');
+    } catch (e) {
+      setStatus('Non riesco a controllare il Foglio (' + e.message + '): non ho tolto nulla.', true);
+    }
   }
 
   function clearArchive() {
