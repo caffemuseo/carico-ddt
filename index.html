@@ -135,6 +135,7 @@
     <label for="cameraInput" class="btn btn-primary" style="margin-top:0; padding:22px 14px; font-size:1.15rem;">📸 Scatta / Carica Foto Fattura o DDT</label>
     <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" onchange="onFileSelected(event)" oninput="onFileSelected(event)" />
     <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
+    <button class="btn btn-outline" style="margin-top:10px;" onclick="clearForm()">🧹 Pulisci campi (nuova fattura)</button>
     <div style="text-align:center;">
       <img id="previewImg" alt="Anteprima documento" />
     </div>
@@ -217,7 +218,7 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 8 dic 2026 · con Pulisci campi</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 8 dic 2026 (2) · Pulisci campi in alto</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
