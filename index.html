@@ -176,6 +176,7 @@
       <label style="display:flex; gap:10px; align-items:center;"><input type="checkbox" id="saveDrive" checked onchange="saveModePersist()" style="width:22px; height:22px;"> ☁️ Salva su Drive (Foglio Google) <span id="driveNote" style="color:var(--muted); font-size:0.8rem;"></span></label>
     </div>
     <button class="btn btn-success" onclick="saveDelivery()">✅ Conferma e Salva</button>
+    <button class="btn btn-outline" onclick="clearForm()">🧹 Pulisci campi</button>
   </div>
 
   <!-- ARCHIVIO E ESPORTAZIONE -->
@@ -223,6 +224,7 @@
   let isProcessingFile = false;
 
   let userTipo = '', rimaste = null;
+  function canDrive() { return userTipo === 'admin' || userTipo === 'cliente'; }
   const PIN_KEY = 'bar_pin_v1';
   let sessionPin = '';
   function getPin() { return sessionPin; }
@@ -234,9 +236,10 @@
   }
   function hideLock() {
     document.getElementById('lockScreen').style.display = 'none';
-    document.getElementById('cloudRow').style.display = userTipo === 'admin' ? 'flex' : 'none';
+    document.getElementById('cloudRow').style.display = canDrive() ? 'flex' : 'none';
     applySaveMode();
     if (userTipo === 'prova') setStatus('Versione di prova: ' + rimaste + ' letture rimaste.');
+    if (userTipo === 'cliente') setStatus('Scansioni rimaste questo mese: ' + rimaste + '.');
   }
   function lockApp(msg) {
     sessionPin = '';
@@ -416,6 +419,12 @@
         throw new Error('Risposta non JSON dal server: ' + rawResponseText.slice(0, 180));
       }
 
+      if (result.error === 'LIMITE' && userTipo === 'cliente') {
+        rimaste = 0;
+        setStatus('Hai finito le scansioni di questo mese. Si rinnovano il 1° del mese: puoi comunque consultare e salvare l\'archivio.', true);
+        alert('Scansioni del mese terminate. Si rinnovano il 1° del mese.');
+        return;
+      }
       if (result.error === 'LIMITE') {
         sessionPin = '';
         showLock('');
@@ -429,7 +438,7 @@
 
       if (result._rimaste !== undefined) { rimaste = result._rimaste; delete result._rimaste; }
       populateForm(result);
-      setStatus('Analisi completata: verifica i campi qui sotto.' + (userTipo === 'prova' ? ' Letture rimaste: ' + rimaste + '.' : ''));
+      setStatus('Analisi completata: verifica i campi qui sotto.' + (userTipo === 'prova' ? ' Letture rimaste: ' + rimaste + '.' : '') + (userTipo === 'cliente' ? ' Scansioni rimaste questo mese: ' + rimaste + '.' : ''));
     } catch (err) {
       setStatus('Errore durante l\'analisi: ' + err.message, true);
       alert('Errore durante l\'analisi: ' + err.message);
@@ -521,14 +530,32 @@
     addItemRow({});
   }
 
+  // Svuota il modulo e l'anteprima per ripartire con un'altra fattura (non salva nulla)
+  function clearForm() {
+    const card = document.getElementById('reviewCard');
+    if (!card.classList.contains('hidden') && !confirm('Svuotare tutti i campi senza salvare?')) return;
+    editId = null;
+    ['docFornitore', 'docData', 'docNumero', 'docImponibile', 'docTotale'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('itemsContainer').innerHTML = '';
+    document.getElementById('totalsCheck').textContent = '';
+    card.classList.add('hidden');
+    const prev = document.getElementById('previewImg');
+    prev.removeAttribute('src');
+    prev.style.display = 'none';
+    document.getElementById('cameraInput').value = '';
+    document.getElementById('loader').style.display = 'none';
+    setStatus('Pronto per acquisire un documento.');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function saveModePersist() {
-    if (userTipo !== 'admin') return;
+    if (!canDrive()) return;
     localStorage.setItem('bar_save_mode', JSON.stringify({ tel: document.getElementById('saveTel').checked, drive: document.getElementById('saveDrive').checked }));
   }
 
   function applySaveMode() {
     const tel = document.getElementById('saveTel'), drv = document.getElementById('saveDrive');
-    if (userTipo === 'admin') {
+    if (canDrive()) {
       let m = { tel: true, drive: true };
       try { m = JSON.parse(localStorage.getItem('bar_save_mode')) || m; } catch (e) {}
       tel.checked = m.tel; drv.checked = m.drive; drv.disabled = false;
@@ -548,7 +575,7 @@
     if (rows.length === 0) return alert('Aggiungi almeno un prodotto.');
 
     const editing = editId;
-    const toDrive = !editing && document.getElementById('saveDrive').checked && userTipo === 'admin';
+    const toDrive = !editing && document.getElementById('saveDrive').checked && canDrive();
     const toPhone = editing ? true : document.getElementById('saveTel').checked;
     if (!toPhone && !toDrive) return alert('Seleziona almeno una destinazione: telefono o Drive.');
 
@@ -759,7 +786,7 @@
     const arch = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     const pend = arch.filter(r => r.sync === false).length;
     let msg = 'Vuoi cancellare i carichi salvati su questo telefono?';
-    if (userTipo === 'admin') msg += '\nIl Foglio Google su Drive non viene toccato.';
+    if (canDrive()) msg += '\nIl Foglio Google su Drive non viene toccato.';
     if (pend) msg += '\n\n⚠️ ' + pend + ' righe non sono ancora state inviate al Foglio e andrebbero perse.';
     if (confirm(msg)) {
       localStorage.removeItem(STORAGE_KEY_DATA);
