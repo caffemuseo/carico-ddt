@@ -891,14 +891,33 @@
         if (tipo !== 'personale') {
           const btnConta = document.createElement('button');
           btnConta.className = 'ok';
-          btnConta.textContent = 'Conta';
+          btnConta.textContent = 'Imposta qtè';
+          btnConta.title = 'Imposta la giacenza esatta (es. dopo inventario o correzione peso/colli)';
           btnConta.onclick = () => {
-            const v = parseFloat(String(inp.value).replace(',', '.'));
+            const raw = inp.value.trim();
+            if (!raw) {
+              const promptVal = prompt('Nuova giacenza esatta per "' + p.nome + '" (attuale: ' + qta + '):', String(qta));
+              if (promptVal === null) return;
+              const pv = parseFloat(String(promptVal).replace(',', '.'));
+              if (isNaN(pv) || pv < 0) return alert('Inserisci una giacenza valida (>= 0).');
+              api({ op: 'conta', prodotto: p.nome, q: pv, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+              return;
+            }
+            const v = parseFloat(String(raw).replace(',', '.'));
             if (isNaN(v) || v < 0) return alert('Inserisci una giacenza valida (>= 0).');
             inp.value = '';
             api({ op: 'conta', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
           };
           actions.appendChild(btnConta);
+
+          const btnSet1 = document.createElement('button');
+          btnSet1.className = 'ghost sm';
+          btnSet1.textContent = '=1 pz';
+          btnSet1.title = 'Imposta subito la giacenza a 1 unità';
+          btnSet1.onclick = () => {
+            api({ op: 'conta', prodotto: p.nome, q: 1, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+          };
+          actions.appendChild(btnSet1);
 
           const btnMin = document.createElement('button');
           btnMin.className = 'warn';
