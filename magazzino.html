@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magazzino</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#111318">
+<style>body{background:#111318;color:#eee;font:17px system-ui;max-width:640px;margin:auto;padding:14px}a{color:#8cf}
+input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #444;background:#1b1e26;color:#eee}#cerca{width:100%;box-sizing:border-box}
+.p{border-bottom:1px solid #333;padding:10px 0}.p input{width:70px}.low b{color:#ff6b5e}</style></head><body>
+<a href="./">← Carico merce</a><h1>🏪 Magazzino</h1>
+<button id="inst" hidden>📲 Installa app</button>
+<p id="msg">Carico...</p><input id="cerca" placeholder="Cerca prodotto"><label><input type="checkbox" id="sotto"> Solo sotto scorta</label><div id="lista"></div>
+<script>
+const URL_S=(localStorage.getItem('bar_apps_script_url')||'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec').trim(), $=id=>document.getElementById(id);
+let pin=localStorage.getItem('bar_pin_v1'), dati=[], tipo='', occupato=false;
+async function api(extra){
+  if(occupato)return; occupato=true; $('msg').textContent='Attendi...';
+  try{
+    const r=await fetch(URL_S,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:'mag',pin:pin},extra))});
+    const j=await r.json(); if(!j.ok)throw new Error(j.error||'risposta non valida');
+    dati=j.prodotti; tipo=j.tipo; $('msg').textContent='Aggiornato'; mostra();
+  }catch(e){$('msg').textContent='Errore: '+e.message;}
+  occupato=false;
+}
+function el(t,txt){const e=document.createElement(t);if(txt)e.textContent=txt;return e;}
+function mostra(){
+  $('lista').textContent='';
+  dati.filter(p=>p.nome.toLowerCase().includes($('cerca').value.toLowerCase())&&(!$('sotto').checked||p.qta<=p.min)).forEach(p=>{
+    const d=el('div'); d.className='p'+(p.qta<=p.min?' low':'');
+    const q=el('input'); q.type='number'; q.min=0; q.inputMode='decimal';
+    d.append(el('div',p.nome),el('b','Giacenza: '+p.qta+' '),q);
+    const azione=(testo,op)=>{const b=el('button',testo);b.onclick=()=>{if(q.value!=='')api({op:op,prodotto:p.nome,q:q.value,id:'m'+Date.now()+Math.random()});};d.append(' ',b);};
+    azione('Scarica','scarico'); if(tipo!=='personale')azione('Conta','conta');
+    $('lista').append(d);
+  });
+}
+$('cerca').oninput=$('sotto').onchange=mostra;
+let inst; addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;$('inst').hidden=false;});
+$('inst').onclick=()=>{inst.prompt();$('inst').hidden=true;};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+if(!pin)pin=sessionStorage.getItem('pin');
+if(pin)api(); else $('msg').innerHTML='Entra prima da <a href="./">Carico merce</a> con "ricorda PIN" attivo.';
+</script></body></html>

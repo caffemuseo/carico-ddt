@@ -1,0 +1,412 @@
+// Niente segreti nel codice. Impostazioni progetto > Proprietà dello script: GEMINI_KEY (chiave Gemini) e APP_PIN (PIN di accesso admin)
+const MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+
+// Tipi di accesso (in base al codice/PIN inserito nell'app):
+//  - admin   : APP_PIN. Legge, salva e vede l'elenco nel TUO foglio "Carico Merce Bar"
+//  - cliente : codice con Salvataggio = SI nel foglio Licenze. Letture con limite mensile,
+//              salva e vede l'elenco SOLO nel foglio dedicato a lui (creato in automatico)
+//  - prova   : codice con Salvataggio vuoto/NO. Solo letture (limite fisso), niente salvataggio su Drive
+
+function out_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function haMag_(u) {
+  return u.tipo === "admin" || u.tipo === "personale" || u.magazzino === true;
+}
+
+function doGet() {
+  return out_({ ok: true, status: "Apps Script DDT attivo" });
+}
+
+function doPost(e) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const API_KEY = props.getProperty("GEMINI_KEY");
+    const APP_PIN = props.getProperty("APP_PIN");
+    if (!API_KEY || !APP_PIN) return out_({ error: "Mancano GEMINI_KEY o APP_PIN nelle proprietà dello script" });
+    if (!e || !e.postData || !e.postData.contents) return out_({ error: "Nessun dato POST ricevuto" });
+
+    const body = JSON.parse(e.postData.contents);
+    const u = auth_(body.pin);
+    if (!u) {
+      Utilities.sleep(1500);
+      return out_({ error: "PIN errato" });
+    }
+    const contato = u.tipo === "prova" || u.tipo === "cliente"; // prova e cliente hanno un limite di letture
+
+    if (body.action === "mag") {
+      if (!haMag_(u)) return out_({ error: "Magazzino non attivo per questo codice" });
+      return magazzino_(body, u, archivio_(u));
+    }
+    if (body.action === "check") {
+      return out_({ ok: true, magazzino: haMag_(u), tipo: u.tipo, rimaste: contato ? Math.max(0, u.limite - u.usate) : null });
+    }
+    if (body.action === "save") {
+      if (u.tipo === "prova") return out_({ ok: true, saved: 0, locale: true });
+      return saveRows_(body.rows || [], archivio_(u));
+    }
+    if (body.action === "list") {
+      if (u.tipo === "prova") return out_({ error: "Non consentito" });
+      return listRows_(body.q, body.limit, archivio_(u), u.tipo === "personale");
+    }
+    if (!body.imageBase64) return out_({ error: "Immagine base64 mancante" });
+
+    const prompt = [
+      "Sei un assistente contabile e HACCP per un bar italiano.",
+      "Analizza la foto di una fattura o DDT e restituisci SOLO un oggetto JSON valido con questa struttura:",
+      "{",
+      '  "fornitore": "Nome azienda che emette il documento (non il destinatario)",',
+      '  "data": "YYYY-MM-DD",',
+      '  "numero_documento": "Numero fattura o DDT",',
+      '  "totale_imponibile": "numero con punto decimale, es. 42.26",',
+      '  "totale_documento": "numero con punto decimale, es. 46.49",',
+      '  "prodotti": [{',
+      '    "nome": "Descrizione completa del prodotto",',
+      '    "colli": "numero di colli/confezioni",',
+      '    "pezzi_per_collo": "pezzi per collo se indicati (es. quantità pezzi), altrimenti vuoto",',
+      '    "prezzo_collo": "prezzo unitario di listino per collo, es. 25.66",',
+      '    "sconto_percentuale": "sconto della riga in %, es. 5",',
+      '    "iva_percentuale": "aliquota IVA della riga, es. 10",',
+      '    "importo": "importo netto della riga, es. 24.38",',
+      '    "lotto": "numero di lotto SOLO se scritto sul documento, altrimenti vuoto",',
+      '    "scadenza": "data di scadenza SOLO se scritta, altrimenti vuoto"',
+      "  }]",
+      "}",
+      "Regole: i campi numerici sono solo numeri con il punto decimale, senza simbolo euro né %.",
+      "Le righe in tabella possono avere le colonne distanti: associa con attenzione descrizione, prezzo, importo, IVA e quantità della stessa riga.",
+      "Non inventare nulla: se un dato non è leggibile o non c'è, usa stringa vuota."
+    ].join("\n");
+
+    const payload = {
+      contents: [{ parts: [
+        { text: prompt },
+        { inlineData: { mimeType: "image/jpeg", data: body.imageBase64 } }
+      ]}],
+      generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+    };
+
+    if (contato && u.usate >= u.limite) return out_({ error: "LIMITE" });
+
+    let lastError = "";
+    for (let i = 0; i < MODELS.length; i++) {
+      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + MODELS[i] + ":generateContent";
+      let res;
+      try {
+        res = UrlFetchApp.fetch(url, {
+        method: "post",
+        contentType: "application/json",
+        headers: { "x-goog-api-key": API_KEY },
+        payload: JSON.stringify(payload),
+        muteHttpExceptions: true
+        });
+      } catch (e) { lastError = "[" + MODELS[i] + "] " + e; continue; }
+      const raw = res.getContentText();
+      let result;
+      try { result = JSON.parse(raw); }
+      catch (_) { lastError = "[" + MODELS[i] + "] risposta non JSON: " + raw.slice(0, 180); continue; }
+
+      const parts = result.candidates && result.candidates[0] && result.candidates[0].content && result.candidates[0].content.parts;
+      if (!result.error && parts) {
+        const text = parts.map(function (p) { return p.text || ""; }).join("");
+        if (contato) {
+          const usate = incrementUso_(u.riga);
+          try {
+            const obj = JSON.parse(text);
+            obj._rimaste = Math.max(0, u.limite - usate);
+            return out_(obj);
+          } catch (_) { /* risposta non JSON: la restituisco com'è */ }
+        }
+        return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
+      }
+      lastError = "[" + MODELS[i] + "] " + (result.error ? result.error.message : "Risposta non valida");
+      Utilities.sleep(1000);
+    }
+    return out_({ error: lastError });
+  } catch (err) {
+    return out_({ error: err.toString() });
+  }
+}
+
+// Esegui questa funzione una volta per controllare chiave e modelli (vedi Log di esecuzione)
+function testKey() {
+  const API_KEY = PropertiesService.getScriptProperties().getProperty("GEMINI_KEY");
+  const r = UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/models",
+    { headers: { "x-goog-api-key": API_KEY }, muteHttpExceptions: true });
+  Logger.log(r.getResponseCode() + " " + r.getContentText().slice(0, 800));
+}
+
+// ---------- Google Fogli ----------
+const HEADERS = ["Data", "Fornitore", "N_Documento", "Prodotto", "Colli", "Pezzi_per_collo",
+                 "Prezzo_collo", "Sconto_%", "IVA_%", "Importo", "Lotto", "Scadenza", "Registrato_il"];
+
+// Prepara la prima scheda di un foglio nuovo (tuo o di un cliente)
+function initCarichi_(ss) {
+  const sh = ss.getSheets()[0];
+  sh.setName("Carichi");
+  sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight("bold");
+  sh.setFrozenRows(1);
+  sh.getRange("A:A").setNumberFormat("dd/mm/yyyy");
+  sh.getRange("M:M").setNumberFormat("dd/mm/yyyy hh:mm");
+}
+
+// Il TUO foglio principale (admin)
+function getSheet_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty("SHEET_ID");
+  let ss = null;
+  if (id) ss = SpreadsheetApp.openById(id); // se non si apre dà errore: non crea doppioni
+  if (!ss) {
+    ss = SpreadsheetApp.create("Carico Merce Bar");
+    props.setProperty("SHEET_ID", ss.getId());
+    initCarichi_(ss);
+  }
+  return ss;
+}
+
+function num_(v) {
+  const x = parseFloat(String(v == null ? "" : v).replace(",", "."));
+  return isNaN(x) ? String(v == null ? "" : v) : x;
+}
+
+function saveRows_(rows, ssArg) {
+  if (!rows.length) return out_({ ok: true, saved: 0 });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ssArg || getSheet_();
+    const sh = ss.getSheetByName("Carichi") || ss.getSheets()[0];
+    const now = new Date();
+    const chiave = function (f, n, p, c, l) { return [f, String(n).replace(/^0+/, ""), p, num_(c), l].join("|").toLowerCase(); };
+    const gia = {};
+    sh.getDataRange().getValues().slice(1).forEach(function (v) { gia[chiave(v[1], v[2], v[3], v[4], v[10])] = true; });
+    const nuove = rows.filter(function (r) { return !r.numeroDoc || !gia[chiave(r.fornitore || "", r.numeroDoc, r.prodotto || "", r.colli, r.lotto || "")]; });
+    if (!nuove.length) return out_({ ok: true, saved: 0, doppioni: rows.length });
+    const values = nuove.map(function (r) {
+      const d = r.data ? new Date(r.data + "T00:00:00") : "";
+      return [
+        (d && !isNaN(d)) ? d : String(r.data || ""),
+        r.fornitore || "", r.numeroDoc || "", r.prodotto || "",
+        num_(r.colli), num_(r.pezzi), num_(r.prezzo), num_(r.sconto), num_(r.iva), num_(r.importo),
+        r.lotto || "", r.scadenza || "", now
+      ];
+    });
+    sh.getRange(sh.getLastRow() + 1, 1, values.length, HEADERS.length).setValues(values);
+    return out_({ ok: true, saved: values.length, url: ss.getUrl() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Esegui questa funzione UNA VOLTA dall'editor: chiede l'autorizzazione e crea il foglio
+function autorizza() {
+  const ss = getSheet_();
+  Logger.log("Foglio pronto: " + ss.getUrl());
+}
+
+// ---------- Licenze (prova e clienti) ----------
+// Foglio "Licenze" (nello stesso file di Carico Merce Bar):
+// Codice | Nome | Limite | Usate | Ultimo_uso | Salvataggio | Email | Foglio_ID
+//  - Salvataggio vuoto o NO  -> codice di prova (limite fisso, niente Drive)
+//  - Salvataggio = SI         -> cliente: foglio dedicato, Limite = scansioni al mese (azzerate il 1° del mese)
+//  - Email                    -> account Google del cliente, a cui viene condiviso il suo foglio
+//  - Foglio_ID                -> lo compila lo script (non toccarlo)
+const LIC_HEADERS = ["Codice", "Nome", "Limite", "Usate", "Ultimo_uso", "Salvataggio", "Email", "Foglio_ID", "Magazzino"];
+
+function isSi_(v) {
+  const s = String(v == null ? "" : v).trim().toUpperCase();
+  return s === "SI" || s === "SÌ";
+}
+
+function licenzeSheet_() {
+  const ss = getSheet_();
+  let sh = ss.getSheetByName("Licenze");
+  if (!sh) {
+    sh = ss.insertSheet("Licenze");
+    sh.getRange(1, 1, 1, LIC_HEADERS.length).setValues([LIC_HEADERS]).setFontWeight("bold");
+    sh.getRange("A:A").setNumberFormat("@");
+    sh.setFrozenRows(1);
+  } else if (!sh.getRange(1, 6).getValue()) {
+    // foglio creato con la vecchia versione: aggiungo le nuove colonne
+    sh.getRange(1, 6, 1, 3).setValues([LIC_HEADERS.slice(5)]).setFontWeight("bold");
+  }
+  if (!sh.getRange(1, 9).getValue()) sh.getRange(1, 9).setValue("Magazzino").setFontWeight("bold");
+  return sh;
+}
+
+function auth_(pin) {
+  pin = String(pin == null ? "" : pin).trim();
+  if (!pin) return null;
+  const admin = PropertiesService.getScriptProperties().getProperty("APP_PIN");
+  if (admin && pin === String(admin)) return { tipo: "admin" };
+  const staff = scheda_(getSheet_(), "Utenti", ["Nome", "PIN"]).getDataRange().getValues();
+  for (let i = 1; i < staff.length; i++) {
+    if (String(staff[i][1]).trim() === pin) return { tipo: "personale", nome: String(staff[i][0]) };
+  }
+  const vals = licenzeSheet_().getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) {
+    if (String(vals[i][0]).trim() === pin) {
+      return {
+        tipo: (isSi_(vals[i][5]) || isSi_(vals[i][8])) ? "cliente" : "prova",
+        magazzino: isSi_(vals[i][8]),
+        riga: i + 1,
+        nome: String(vals[i][1] || "").trim(),
+        limite: Number(vals[i][2]) || 0,
+        usate: Number(vals[i][3]) || 0,
+        email: String(vals[i][6] || "").trim()
+      };
+    }
+  }
+  return null;
+}
+
+function incrementUso_(riga) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = licenzeSheet_();
+    const cur = Number(sh.getRange(riga, 4).getValue()) || 0;
+    sh.getRange(riga, 4).setValue(cur + 1);
+    sh.getRange(riga, 5).setValue(new Date());
+    return cur + 1;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- Foglio dedicato al cliente ----------
+function archivio_(u) {
+  return (u.tipo === "admin" || u.tipo === "personale") ? getSheet_() : clienteSheet_(u);
+}
+
+// Restituisce il foglio del cliente; se non esiste ancora lo crea e lo condivide con la sua email
+function clienteSheet_(u) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const lic = licenzeSheet_();
+    const id = String(lic.getRange(u.riga, 8).getValue() || "").trim();
+    let ss = null;
+    if (id) ss = SpreadsheetApp.openById(id); // se non si apre dà errore: non crea doppioni
+    if (!ss) {
+      ss = SpreadsheetApp.create("Carico Merce - " + (u.nome || "cliente"));
+      initCarichi_(ss);
+      lic.getRange(u.riga, 8).setValue(ss.getId());
+      condividi_(ss, u.email);
+    }
+    return ss;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function condividi_(ss, email) {
+  if (!email) return false;
+  try {
+    ss.addEditor(email);
+    return true;
+  } catch (e) {
+    Logger.log("Condivisione non riuscita per " + email + ": " + e);
+    return false;
+  }
+}
+
+// ---------- Funzioni da lanciare a mano dall'editor ----------
+
+// Esegui UNA VOLTA per creare 5 codici di prova da 5 letture ciascuno (vedi Log di esecuzione)
+function creaCodici() {
+  const N = 5, LIMITE = 5;
+  const sh = licenzeSheet_();
+  const righe = [];
+  for (let i = 0; i < N; i++) {
+    const codice = String(Math.floor(10000000 + Math.random() * 89999999));
+    righe.push([codice, "Prova " + (i + 1), LIMITE, 0, "", "", "", "", ""]);
+  }
+  sh.getRange(sh.getLastRow() + 1, 1, N, LIC_HEADERS.length).setValues(righe);
+  Logger.log(righe.map(function (r) { return r[1] + ": " + r[0]; }).join("\n"));
+}
+
+// Crea un cliente con la versione completa: cambia le 3 righe qui sotto, poi esegui.
+// Genera il codice, crea il suo foglio e lo condivide con la sua email (deve essere un account Google).
+function creaCliente() {
+  const NOME = "Bar Rossi";
+  const EMAIL = "rossi@gmail.com";
+  const LIMITE = 30; // scansioni al mese
+  const MAGAZZINO = ""; // "SI" per attivare anche il magazzino
+
+  const sh = licenzeSheet_();
+  const esistenti = sh.getDataRange().getValues().map(function (r) { return String(r[0]).trim(); });
+  let codice;
+  do { codice = String(Math.floor(10000000 + Math.random() * 89999999)); } while (esistenti.indexOf(codice) >= 0);
+
+  const riga = sh.getLastRow() + 1;
+  sh.getRange(riga, 1, 1, LIC_HEADERS.length).setValues([[codice, NOME, LIMITE, 0, "", "SI", EMAIL, "", MAGAZZINO]]);
+  const ss = clienteSheet_({ riga: riga, nome: NOME, email: EMAIL });
+  Logger.log("Cliente: " + NOME + "\nCodice: " + codice + "\nLimite: " + LIMITE + " al mese\nFoglio: " + ss.getUrl());
+}
+
+// Per un codice già esistente che hai trasformato in cliente a mano (Salvataggio = SI + Email nel foglio Licenze):
+// crea i fogli mancanti e li condivide con le email indicate
+function preparaClienti() {
+  const sh = licenzeSheet_();
+  const vals = sh.getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) {
+    if (!isSi_(vals[i][5]) && !isSi_(vals[i][8])) continue;
+    const u = { riga: i + 1, nome: String(vals[i][1] || "").trim(), email: String(vals[i][6] || "").trim() };
+    const ss = clienteSheet_(u);
+    condividi_(ss, u.email);
+    Logger.log(u.nome + ": " + ss.getUrl());
+  }
+}
+
+// Azzera il contatore dei soli clienti (Salvataggio = SI): i codici di prova non vengono toccati
+function resetMensile() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = licenzeSheet_();
+    const n = sh.getLastRow() - 1;
+    if (n < 1) return;
+    const flag = sh.getRange(2, 6, n, 1).getValues();
+    const usate = sh.getRange(2, 4, n, 1).getValues();
+    const mag = sh.getRange(2, 9, n, 1).getValues();
+    for (let i = 0; i < n; i++) if (isSi_(flag[i][0]) || isSi_(mag[i][0])) usate[i][0] = 0;
+    sh.getRange(2, 4, n, 1).setValues(usate);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Esegui UNA VOLTA: programma il reset automatico il 1° di ogni mese
+function installaTriggerMensile() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "resetMensile") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("resetMensile").timeBased().onMonthDay(1).atHour(3).create();
+  Logger.log("Reset mensile programmato: il 1° di ogni mese, intorno alle 3.");
+}
+
+function listRows_(q, limit, ssArg, senzaPrezzi) {
+  const ss = ssArg || getSheet_();
+  const sh = ss.getSheetByName("Carichi") || ss.getSheets()[0];
+  const vals = sh.getDataRange().getValues();
+  const tz = Session.getScriptTimeZone();
+  const needle = String(q || "").toLowerCase().trim();
+  const max = Math.min(Number(limit) || 200, 5000);
+  const out = [];
+  for (let i = vals.length - 1; i >= 1 && out.length < max; i--) {
+    const v = vals[i];
+    const data = (v[0] instanceof Date) ? Utilities.formatDate(v[0], tz, "yyyy-MM-dd") : String(v[0] || "");
+    const r = {
+      data: data, fornitore: String(v[1] || ""), numeroDoc: String(v[2] || ""), prodotto: String(v[3] || ""),
+      colli: String(v[4] === "" ? "" : v[4]), pezzi: String(v[5] === "" ? "" : v[5]),
+      prezzo: String(v[6] === "" ? "" : v[6]), sconto: String(v[7] === "" ? "" : v[7]),
+      iva: String(v[8] === "" ? "" : v[8]), importo: String(v[9] === "" ? "" : v[9]),
+      lotto: String(v[10] || ""), scadenza: String(v[11] || "")
+    };
+    if (needle && [r.data, r.fornitore, r.numeroDoc, r.prodotto, r.lotto].join(" ").toLowerCase().indexOf(needle) < 0) continue;
+    if (senzaPrezzi) r.prezzo = r.sconto = r.iva = r.importo = "";
+    out.push(r);
+  }
+  return out_({ ok: true, rows: out });
+}

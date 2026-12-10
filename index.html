@@ -116,6 +116,7 @@
 
   <header>
     <h1>📦 Carico Merce & Lotti</h1>
+    <a id="magLink" href="magazzino.html" style="display:none;color:inherit;font-weight:700">🏪 Magazzino</a>
     <button class="icon-btn" onclick="toggleSettings()">⚙️ URL Script</button>
   </header>
 
@@ -229,7 +230,7 @@
   let isProcessingFile = false;
 
   let userTipo = '', rimaste = null;
-  function canDrive() { return userTipo === 'admin' || userTipo === 'cliente'; }
+  function canDrive() { return userTipo === 'admin' || userTipo === 'cliente' || userTipo === 'personale'; }
   const PIN_KEY = 'bar_pin_v1';
   let sessionPin = '';
   function getPin() { return sessionPin; }
@@ -262,7 +263,7 @@
     });
     const j = await r.json();
     if (j.error && j.error !== 'PIN errato') throw new Error(j.error);
-    if (j.ok === true) { userTipo = j.tipo || ''; rimaste = j.rimaste; }
+    if (j.ok === true) { document.getElementById('magLink').style.display = j.magazzino ? 'inline-block' : 'none'; userTipo = j.tipo || ''; rimaste = j.rimaste; }
     return j.ok === true;
   }
 
@@ -566,6 +567,7 @@
       let m = { tel: true, drive: true };
       try { m = JSON.parse(localStorage.getItem('bar_save_mode')) || m; } catch (e) {}
       tel.checked = m.tel; drv.checked = m.drive; drv.disabled = false;
+      if (userTipo === 'personale') { drv.checked = true; drv.disabled = true; }
       document.getElementById('driveNote').textContent = '';
     } else {
       tel.checked = true; drv.checked = false; drv.disabled = true;

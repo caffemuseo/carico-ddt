@@ -1,0 +1,52 @@
+// Giacenza = carichi (scheda Carichi) + movimenti (scheda Movimenti)
+function scheda_(ss, nome, intestazioni) {
+  let sh = ss.getSheetByName(nome);
+  if (!sh) {
+    sh = ss.insertSheet(nome, ss.getSheets().length);
+    sh.getRange("A:C").setNumberFormat("@");
+    sh.appendRow(intestazioni);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function magazzino_(body, u, ss) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const prod = scheda_(ss, "Prodotti", ["Descrizione", "Prodotto", "Minimo"]);
+    const mov = scheda_(ss, "Movimenti", ["Id", "Prodotto", "Tipo", "Quantita", "Utente", "Data"]);
+    const mappa = {}, minimi = {}, tot = {};
+    prod.getDataRange().getValues().slice(1).forEach(function (v) {
+      const nome = String(v[1] || v[0]).trim();
+      mappa[String(v[0]).trim().toLowerCase()] = nome;
+      if (v[2] !== "") minimi[nome] = Number(String(v[2]).replace(",", ".")) || 0;
+    });
+    const nomeDi = function (d) { d = String(d).trim(); return mappa[d.toLowerCase()] || d; };
+    const carichi = ss.getSheetByName("Carichi") || ss.getSheets()[0];
+    carichi.getDataRange().getValues().slice(1).forEach(function (v) {
+      if (!v[3]) return;
+      const n = nomeDi(v[3]);
+      tot[n] = (tot[n] || 0) + (Number(v[4]) || 0) * (Number(v[5]) || 1);
+    });
+    const righe = mov.getDataRange().getValues().slice(1);
+    righe.forEach(function (v) { const n = nomeDi(v[1]); tot[n] = (tot[n] || 0) + (Number(v[3]) || 0); });
+
+    const q = Number(body.q);
+    if (body.op === "scarico" || body.op === "conta") {
+      if (body.op === "conta" && u.tipo === "personale") return out_({ error: "Solo il gestore" });
+      if (!(body.prodotto in tot) || !isFinite(q) || q < 0) return out_({ error: "Dati non validi" });
+      if (!righe.some(function (v) { return v[0] === body.id; })) {
+        const delta = body.op === "scarico" ? -q : q - tot[body.prodotto];
+        mov.appendRow([body.id, body.prodotto, body.op, delta, u.nome || "gestore", new Date()]);
+        tot[body.prodotto] += delta;
+      }
+    }
+    const elenco = Object.keys(tot).sort().map(function (n) {
+      return { nome: n, qta: Math.round(tot[n] * 100) / 100, min: minimi[n] || 0 };
+    });
+    return out_({ ok: true, tipo: u.tipo, prodotti: elenco });
+  } finally {
+    lock.releaseLock();
+  }
+}
