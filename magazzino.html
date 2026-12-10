@@ -888,6 +888,18 @@
         };
         actions.appendChild(btnScarica);
 
+        const btnCaricaQta = document.createElement('button');
+        btnCaricaQta.className = 'ok';
+        btnCaricaQta.textContent = '+ Qtà';
+        btnCaricaQta.title = 'Aggiunge alla giacenza la quantità inserita nel campo Qtà';
+        btnCaricaQta.onclick = () => {
+          const v = parseFloat(String(inp.value).replace(',', '.'));
+          if (isNaN(v) || v <= 0) return alert('Inserisci una quantità maggiore di zero da aggiungere.');
+          inp.value = '';
+          api({ op: 'carico1', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+        };
+        actions.appendChild(btnCaricaQta);
+
         if (tipo !== 'personale') {
           const btnConta = document.createElement('button');
           btnConta.className = 'ok';
