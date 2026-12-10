@@ -231,7 +231,7 @@
   let isProcessingFile = false;
 
   let userTipo = '', rimaste = null;
-  function canDrive() { return userTipo === 'admin' || userTipo === 'personale'; }
+  function canDrive() { return userTipo === 'admin' || userTipo === 'personale' || userTipo === 'cliente'; }
   const PIN_KEY = 'bar_pin_v1';
   let sessionPin = '';
   function getPin() { return sessionPin; }
@@ -347,7 +347,7 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Impossibile decodificare l\'immagine scattata.'));
+      img.onerror = () => reject(new Error('Impossibile decodificare l'immagine scattata.'));
       img.src = url;
     });
   }
@@ -430,7 +430,7 @@
 
       if (result.error === 'LIMITE' && userTipo === 'cliente') {
         rimaste = 0;
-        setStatus('Hai finito le scansioni di questo mese. Si rinnovano il 1° del mese: puoi comunque consultare e salvare l\'archivio.', true);
+        setStatus('Hai finito le scansioni di questo mese. Si rinnovano il 1° del mese: puoi comunque consultare e salvare l'archivio.', true);
         alert('Scansioni del mese terminate. Si rinnovano il 1° del mese.');
         return;
       }
@@ -449,8 +449,8 @@
       populateForm(result);
       setStatus('Analisi completata: verifica i campi qui sotto.' + (userTipo === 'prova' ? ' Letture rimaste: ' + rimaste + '.' : '') + (userTipo === 'cliente' ? ' Scansioni rimaste questo mese: ' + rimaste + '.' : ''));
     } catch (err) {
-      setStatus('Errore durante l\'analisi: ' + err.message, true);
-      alert('Errore durante l\'analisi: ' + err.message);
+      setStatus('Errore durante l'analisi: ' + err.message, true);
+      alert('Errore durante l'analisi: ' + err.message);
     } finally {
       loader.style.display = 'none';
     }
@@ -552,7 +552,6 @@
     const currentName = nomeInput.value.trim();
     if (!currentName) return;
 
-    // Cerca numeri seguiti da unità (es. 2kg, 2 kg, 500g, 1.5l, 3pz, 12ct) o numero isolato finale
     const match = currentName.match(/(?:^|\s|[(])([0-9]+(?:[.,][0-9]+)?)\s*(kg|g|gr|l|lt|ml|pz|pezzi|cf|conf|ct|colli)?[)]?\s*$/i);
     if (!match) {
       alert('Nessun numero o peso/quantità rilevato in fondo al nome: puoi scriverlo direttamente nei campi Colli / Pezzi/collo o modificare il nome a mano.');
@@ -563,7 +562,6 @@
     const unit = (match[2] || '').toLowerCase();
 
     targetInput.value = extractedNum;
-    // Se c'è un'unità di misura (es. kg, g, l, ml), la lasciamo nel nome o la teniamo chiara senza il numero duplicato
     const cleanedName = currentName.slice(0, match.index).trim();
     if (unit && (unit === 'kg' || unit === 'g' || unit === 'gr' || unit === 'l' || unit === 'lt' || unit === 'ml')) {
       nomeInput.value = (cleanedName ? cleanedName + ' (' + unit + ')' : unit);
@@ -761,7 +759,7 @@
   }
 
   function deleteRecord(id) {
-    if (!confirm('Eliminare questa riga dall\'archivio del telefono? (Il Foglio Google non cambia)')) return;
+    if (!confirm('Eliminare questa riga dall'archivio del telefono? (Il Foglio Google non cambia)')) return;
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]').filter(r => r.id !== id);
     localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(archive));
     renderArchive();
@@ -823,7 +821,8 @@
       r.lotto, r.scadenza
     ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));
 
-    const csvContent = '\ufeff' + [headers.join(';'), ...rows].join('\n');
+    const csvContent = '﻿' + [headers.join(';'), ...rows].join('
+');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -835,8 +834,9 @@
   async function clearSynced() {
     if (!canDrive()) return;
     const arch = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
-    if (!arch.length) return alert('L\'elenco sul telefono è già vuoto.');
-    if (!confirm('Tolgo dal telefono le righe che risultano già nel Foglio Google?\nPer rivederle: "Cerca nel Foglio" o "Scarica storico".')) return;
+    if (!arch.length) return alert('L'elenco sul telefono è già vuoto.');
+    if (!confirm('Tolgo dal telefono le righe che risultano già nel Foglio Google?
+Per rivederle: "Cerca nel Foglio" o "Scarica storico".')) return;
     setStatus('Controllo cosa è già nel Foglio Google...');
     try {
       const j = await cloudPost({ action: 'list', pin: getPin(), limit: 5000 });
@@ -857,8 +857,11 @@
     const arch = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     const pend = arch.filter(r => r.sync === false).length;
     let msg = 'Vuoi cancellare i carichi salvati su questo telefono?';
-    if (canDrive()) msg += '\nIl Foglio Google su Drive non viene toccato.';
-    if (pend) msg += '\n\n⚠️ ' + pend + ' righe non sono ancora state inviate al Foglio e andrebbero perse.';
+    if (canDrive()) msg += '
+Il Foglio Google su Drive non viene toccato.';
+    if (pend) msg += '
+
+⚠️ ' + pend + ' righe non sono ancora state inviate al Foglio e andrebbero perse.';
     if (confirm(msg)) {
       localStorage.removeItem(STORAGE_KEY_DATA);
       renderArchive();
@@ -890,7 +893,7 @@
           <td style="color:${r.lotto ? 'var(--success)' : 'var(--warning)'}; font-weight:600;">${escapeHtml(r.lotto || 'Mancante')}</td><td></td>`;
         tbody.appendChild(tr);
       });
-      setStatus((j.rows || []).length + ' risultati dal Foglio Google (vista dell\'archivio su Drive).');
+      setStatus((j.rows || []).length + ' risultati dal Foglio Google (vista dell'archivio su Drive).');
     } catch (e) { setStatus('Ricerca nel Foglio non riuscita: ' + e.message, true); }
   }
 
@@ -920,7 +923,8 @@
       r.colli != null ? r.colli : r.quantita, r.pezzi,
       dec(r.prezzo), dec(r.sconto), dec(r.iva), dec(r.importo), r.lotto, r.scadenza
     ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));
-    return '\ufeff' + [headers.join(';'), ...rows].join('\n');
+    return '﻿' + [headers.join(';'), ...rows].join('
+');
   }
 
   async function shareFile(name, text, mime, title) {
