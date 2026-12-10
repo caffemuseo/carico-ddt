@@ -224,8 +224,14 @@
   <div id="lista"></div>
 
   <script>
-    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
-    const URL_S = (localStorage.getItem('bar_apps_script_url') || DEFAULT_URL).trim();
+    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
+    const OLD_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
+    let savedUrl = (localStorage.getItem('bar_apps_script_url') || '').trim();
+    if (!savedUrl || savedUrl === OLD_URL) {
+      savedUrl = DEFAULT_URL;
+      localStorage.setItem('bar_apps_script_url', savedUrl);
+    }
+    const URL_S = savedUrl;
     const PIN_KEY = 'bar_pin_v1';
     const QUEUE_KEY = 'bar_mag_queue_v1';
     const CACHE_KEY = 'bar_mag_cache_v1';

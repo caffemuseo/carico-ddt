@@ -222,9 +222,10 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 8 dic 2026 (3) · Svuota elenco</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 10 dic 2026 · URL aggiornato</div>
 <script>
-  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
+  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
+  const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
   let isProcessingFile = false;
@@ -302,8 +303,8 @@
   }
 
   window.onload = () => {
-    let savedUrl = localStorage.getItem(STORAGE_KEY_URL);
-    if (!savedUrl) {
+    let savedUrl = (localStorage.getItem(STORAGE_KEY_URL) || '').trim();
+    if (!savedUrl || savedUrl === OLD_SCRIPT_URL) {
       savedUrl = DEFAULT_SCRIPT_URL;
       localStorage.setItem(STORAGE_KEY_URL, savedUrl);
     }
@@ -538,7 +539,6 @@
     addItemRow({});
   }
 
-  // Svuota il modulo e l'anteprima per ripartire con un'altra fattura (non salva nulla)
   function clearForm() {
     const card = document.getElementById('reviewCard');
     if (!card.classList.contains('hidden') && !confirm('Svuotare tutti i campi senza salvare?')) return;
@@ -611,7 +611,6 @@
     document.getElementById('previewImg').style.display = 'none';
     document.getElementById('cameraInput').value = '';
 
-    // Solo Drive: invio diretto, niente copia sul telefono (se l'invio fallisce la tengo sul telefono)
     if (!toPhone && toDrive) {
       setStatus('Invio a Google Fogli...');
       try {
@@ -796,7 +795,6 @@
     link.click();
   }
 
-  // Toglie dal telefono solo le righe che risultano già nel Foglio Google; le altre restano
   async function clearSynced() {
     if (!canDrive()) return;
     const arch = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
