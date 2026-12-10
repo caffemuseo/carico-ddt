@@ -261,6 +261,7 @@
       body: JSON.stringify({ action: 'check', pin: pin })
     });
     const j = await r.json();
+    if (j.error && j.error !== 'PIN errato') throw new Error(j.error);
     if (j.ok === true) { userTipo = j.tipo || ''; rimaste = j.rimaste; }
     return j.ok === true;
   }
@@ -282,7 +283,7 @@
         document.getElementById('pinInput').value = '';
       }
     } catch (e) {
-      msg.textContent = 'Impossibile verificare: controlla la connessione.';
+      msg.textContent = navigator.onLine ? 'Impossibile verificare, riprova. Dettaglio: ' + e.message : 'Sei senza connessione internet.';
     }
     btn.disabled = false;
   }
