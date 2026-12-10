@@ -175,7 +175,7 @@
     <button class="btn btn-outline" onclick="addEmptyItem()">+ Aggiungi Riga Prodotto</button>
     <div style="margin-top:14px; display:flex; flex-direction:column; gap:10px; font-size:0.95rem;">
       <label style="display:flex; gap:10px; align-items:center;"><input type="checkbox" id="saveTel" checked onchange="saveModePersist()" style="width:22px; height:22px;"> 📱 Salva sul telefono</label>
-      <label style="display:flex; gap:10px; align-items:center;"><input type="checkbox" id="saveDrive" checked onchange="saveModePersist()" style="width:22px; height:22px;"> ☁️ Salva su Drive (Foglio Google) <span id="driveNote" style="color:var(--muted); font-size:0.8rem;"></span></label>
+      <label id="driveRowLabel" style="display:flex; gap:10px; align-items:center;"><input type="checkbox" id="saveDrive" checked onchange="saveModePersist()" style="width:22px; height:22px;"> ☁️ Salva su Drive (Foglio Google) <span id="driveNote" style="color:var(--muted); font-size:0.8rem;"></span></label>
     </div>
     <button class="btn btn-success" onclick="saveDelivery()">✅ Conferma e Salva</button>
     <button class="btn btn-outline" onclick="clearForm()">🧹 Pulisci campi</button>
@@ -231,7 +231,7 @@
   let isProcessingFile = false;
 
   let userTipo = '', rimaste = null;
-  function canDrive() { return userTipo === 'admin' || userTipo === 'cliente' || userTipo === 'personale'; }
+  function canDrive() { return userTipo === 'admin' || userTipo === 'personale'; }
   const PIN_KEY = 'bar_pin_v1';
   let sessionPin = '';
   function getPin() { return sessionPin; }
@@ -486,13 +486,17 @@
     const v = (k) => escapeHtml(item[k] == null ? '' : item[k]);
 
     div.innerHTML = `
-      <div class="item-header">
+      <div class="item-header" style="gap:6px; flex-wrap:wrap;">
         <span style="font-weight:600; font-size:0.85rem; color:var(--accent);">Articolo</span>
         ${!hasLotto ? '<span class="badge-warn">⚠️ Verifica Lotto</span>' : ''}
-        <button class="btn btn-danger" onclick="this.closest('.item-row').remove(); checkTotals();">Elimina</button>
+        <div style="margin-left:auto; display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn btn-outline" style="margin:0; padding:5px 8px; font-size:0.75rem; width:auto;" onclick="splitQtyFromName(this.closest('.item-row'), 'colli')" title="Sposta valore/peso dal nome in Colli">→ Colli</button>
+          <button type="button" class="btn btn-outline" style="margin:0; padding:5px 8px; font-size:0.75rem; width:auto;" onclick="splitQtyFromName(this.closest('.item-row'), 'pezzi')" title="Sposta valore/peso dal nome in Pezzi/collo">→ Pezzi</button>
+          <button type="button" class="btn btn-danger" onclick="this.closest('.item-row').remove(); checkTotals();">Elimina</button>
+        </div>
       </div>
-      <label>Prodotto</label>
-      <input type="text" class="p-nome" value="${v('nome')}" placeholder="Es. Caffè in grani 1kg" />
+      <label>Prodotto (modifica libera nome o unità di misura)</label>
+      <input type="text" class="p-nome" value="${v('nome')}" placeholder="Es. Tacchino (2kg) o Caffè in grani" />
       <div class="grid-3">
         <div><label>Colli</label><input type="text" class="p-colli" value="${v('colli')}" placeholder="1" /></div>
         <div><label>Pezzi/collo</label><input type="text" class="p-pezzi" value="${v('pezzi_per_collo')}" placeholder="16" /></div>
@@ -539,6 +543,38 @@
     addItemRow({});
   }
 
+  function splitQtyFromName(row, targetField) {
+    if (!row) return;
+    const nomeInput = row.querySelector('.p-nome');
+    const targetInput = row.querySelector(targetField === 'pezzi' ? '.p-pezzi' : '.p-colli');
+    if (!nomeInput || !targetInput) return;
+
+    const currentName = nomeInput.value.trim();
+    if (!currentName) return;
+
+    // Cerca numeri seguiti da unità (es. 2kg, 2 kg, 500g, 1.5l, 3pz, 12ct) o numero isolato finale
+    const match = currentName.match(/(?:^|\s|[(])([0-9]+(?:[.,][0-9]+)?)\s*(kg|g|gr|l|lt|ml|pz|pezzi|cf|conf|ct|colli)?[)]?\s*$/i);
+    if (!match) {
+      alert('Nessun numero o peso/quantità rilevato in fondo al nome: puoi scriverlo direttamente nei campi Colli / Pezzi/collo o modificare il nome a mano.');
+      return;
+    }
+
+    const extractedNum = match[1].replace(',', '.');
+    const unit = (match[2] || '').toLowerCase();
+
+    targetInput.value = extractedNum;
+    // Se c'è un'unità di misura (es. kg, g, l, ml), la lasciamo nel nome o la teniamo chiara senza il numero duplicato
+    const cleanedName = currentName.slice(0, match.index).trim();
+    if (unit && (unit === 'kg' || unit === 'g' || unit === 'gr' || unit === 'l' || unit === 'lt' || unit === 'ml')) {
+      nomeInput.value = (cleanedName ? cleanedName + ' (' + unit + ')' : unit);
+    } else if (cleanedName) {
+      nomeInput.value = cleanedName;
+    }
+
+    checkRows();
+    checkTotals();
+  }
+
   function clearForm() {
     const card = document.getElementById('reviewCard');
     if (!card.classList.contains('hidden') && !confirm('Svuotare tutti i campi senza salvare?')) return;
@@ -564,6 +600,7 @@
   function applySaveMode() {
     const tel = document.getElementById('saveTel'), drv = document.getElementById('saveDrive');
     if (canDrive()) {
+      document.getElementById('driveRowLabel').style.display = 'flex';
       let m = { tel: true, drive: true };
       try { m = JSON.parse(localStorage.getItem('bar_save_mode')) || m; } catch (e) {}
       tel.checked = m.tel; drv.checked = m.drive; drv.disabled = false;
@@ -571,7 +608,7 @@
       document.getElementById('driveNote').textContent = '';
     } else {
       tel.checked = true; drv.checked = false; drv.disabled = true;
-      document.getElementById('driveNote').textContent = '(non disponibile nella prova)';
+      document.getElementById('driveRowLabel').style.display = 'none';
     }
   }
 

@@ -27,7 +27,7 @@
       padding: 16px;
       background: var(--bg);
       color: var(--text);
-      max-width: 720px;
+      max-width: 760px;
       margin-inline: auto;
       padding-bottom: 84px;
     }
@@ -59,7 +59,9 @@
     button.pri { background: var(--accent); border-color: var(--accent); color: #0f172a; }
     button.ok { background: rgba(34, 197, 94, 0.16); border-color: var(--ok); color: #86efac; }
     button.warn { background: rgba(245, 158, 11, 0.16); border-color: var(--warn); color: #fcd34d; }
+    button.danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
     button.ghost { background: transparent; color: var(--muted); }
+    button.sm { padding: 5px 9px; font-size: 0.8rem; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
 
     .card {
@@ -80,6 +82,23 @@
       font-size: 0.95rem;
     }
 
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-wrap input { padding-right: 38px; }
+    .clear-search {
+      position: absolute;
+      right: 6px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 1.05rem;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+
     .toolbar {
       display: flex;
       flex-direction: column;
@@ -94,8 +113,23 @@
       font-size: 0.9rem;
       color: var(--muted);
     }
+    .action-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .check-lbl { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); }
     .check-lbl input { width: 18px; height: 18px; }
+
+    .grid-new {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    @media (max-width: 520px) {
+      .grid-new { grid-template-columns: 1fr; }
+    }
 
     .status {
       font-size: 0.88rem;
@@ -121,9 +155,20 @@
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      gap: 10px;
+      gap: 8px;
+    }
+    .prod-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     .prod-name { font-weight: 700; font-size: 1rem; }
+    .prod-admin-btns {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
     .badge-low {
       background: rgba(239, 68, 68, 0.22);
       color: #fca5a5;
@@ -153,9 +198,22 @@
       margin-top: 10px;
     }
     .prod-actions input[type="number"] {
-      width: 92px;
+      width: 88px;
       padding: 8px 10px;
     }
+
+    table.mov-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      margin-top: 8px;
+    }
+    table.mov-table th, table.mov-table td {
+      text-align: left;
+      padding: 7px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    table.mov-table th { color: var(--muted); }
 
     #lockBox {
       position: fixed;
@@ -182,6 +240,48 @@
       letter-spacing: 6px;
       margin: 12px 0;
     }
+
+    .print-header { display: none; }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+      }
+      header, .toolbar, #newProdPanel, #movPanel, #msg, .prod-actions, .prod-admin-btns, #lockBox {
+        display: none !important;
+      }
+      .print-header {
+        display: block !important;
+        margin-bottom: 12px;
+        border-bottom: 2px solid #000;
+        padding-bottom: 6px;
+      }
+      .print-header h2 { margin: 0 0 4px; font-size: 15pt; color: #000; }
+      .print-header p { margin: 0; font-size: 9.5pt; color: #333; }
+      .prod {
+        background: #ffffff !important;
+        border: 1px solid #888 !important;
+        border-radius: 4px !important;
+        padding: 7px 10px !important;
+        margin-top: 6px !important;
+        page-break-inside: avoid;
+      }
+      .prod-name, .prod-meta, .prod-meta b { color: #000000 !important; }
+      .badge-low {
+        background: #eee !important;
+        color: #000 !important;
+        border: 1px solid #000 !important;
+      }
+      .print-check {
+        display: inline-block;
+        margin-left: auto;
+        font-size: 9pt;
+        color: #000;
+      }
+    }
   </style>
 </head>
 <body>
@@ -200,6 +300,11 @@
     </div>
   </div>
 
+  <div class="print-header">
+    <h2 id="printTitle">Inventario Magazzino - Caffè Museo</h2>
+    <p id="printSub"></p>
+  </div>
+
   <header>
     <h1>🏪 Magazzino</h1>
     <div class="top-links">
@@ -211,12 +316,65 @@
   </header>
 
   <div class="card toolbar">
-    <input type="text" id="cerca" placeholder="🔍 Cerca prodotto..." oninput="mostra()" />
+    <div class="search-wrap">
+      <input type="text" id="cerca" placeholder="🔍 Cerca prodotto..." oninput="mostra()" />
+      <button class="clear-search" id="clearSearchBtn" onclick="clearSearch()" title="Pulisci ricerca" hidden>✕</button>
+    </div>
+
     <div class="toolbar-row">
       <label class="check-lbl">
         <input type="checkbox" id="sotto" onchange="mostra()" /> Solo sotto scorta
       </label>
       <span id="conteggio">0 prodotti</span>
+    </div>
+
+    <div class="action-bar">
+      <button id="btnToggleNew" class="ok sm" onclick="toggleNewProd()" hidden>+ Nuovo prodotto</button>
+      <button class="sm" onclick="shareSottoScorta()">📋 Lista sotto scorta</button>
+      <button class="sm" onclick="stampaMagazzino()">🖨️ Stampa</button>
+      <button id="btnToggleMov" class="sm" onclick="toggleMovimenti()" hidden>📜 Ultimi movimenti</button>
+    </div>
+  </div>
+
+  <div id="newProdPanel" class="card" hidden>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:var(--accent); font-size:0.95rem;">➕ Aggiungi Prodotto Manuale</strong>
+      <button class="ghost sm" onclick="toggleNewProd(false)">✕</button>
+    </div>
+    <div class="grid-new">
+      <input type="text" id="newProdNome" placeholder="Nome prodotto (es. Latte Intero 1L)" />
+      <input type="number" id="newProdQta" min="0" step="any" inputmode="decimal" placeholder="Giacenza iniziale" />
+      <input type="number" id="newProdMin" min="0" step="any" inputmode="decimal" placeholder="Scorta minima" />
+    </div>
+    <div style="margin-top:10px; display:flex; gap:8px;">
+      <button class="pri sm" onclick="creaNuovoProdotto()">Salva prodotto</button>
+      <button class="ghost sm" onclick="toggleNewProd(false)">Annulla</button>
+    </div>
+  </div>
+
+  <div id="movPanel" class="card" hidden>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:var(--accent); font-size:0.95rem;">📜 Ultimi 50 Movimenti Magazzino</strong>
+      <div style="display:flex; gap:6px;">
+        <button class="ghost sm" onclick="caricaMovimenti()">🔄</button>
+        <button class="ghost sm" onclick="toggleMovimenti(false)">✕</button>
+      </div>
+    </div>
+    <div id="movStatus" class="status" style="margin-top:6px;"></div>
+    <div style="overflow-x:auto;">
+      <table class="mov-table">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Tipo</th>
+            <th>Prodotto</th>
+            <th>Qtà</th>
+            <th>Dopo</th>
+            <th>Chi</th>
+          </tr>
+        </thead>
+        <tbody id="movBody"></tbody>
+      </table>
     </div>
   </div>
 
@@ -249,6 +407,16 @@
       el.className = 'status ' + cls;
     }
 
+    function updateRoleUI() {
+      const isAdmin = (tipo === 'admin');
+      $('btnToggleNew').hidden = !isAdmin;
+      $('btnToggleMov').hidden = !isAdmin;
+      if (!isAdmin) {
+        $('newProdPanel').hidden = true;
+        $('movPanel').hidden = true;
+      }
+    }
+
     function getQueue() {
       try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); }
       catch (_) { return []; }
@@ -264,7 +432,8 @@
       dati = dati.map((p) => {
         if (p.nome !== extra.prodotto) return p;
         const copy = Object.assign({}, p);
-        if (extra.op === 'scarico') copy.qta = Math.max(0, (Number(copy.qta) || 0) - qVal);
+        if (extra.op === 'scarico') copy.qta = Math.max(0, Math.round(((Number(copy.qta) || 0) - qVal) * 1000) / 1000);
+        if (extra.op === 'carico1') copy.qta = Math.round(((Number(copy.qta) || 0) + qVal) * 1000) / 1000;
         if (extra.op === 'conta') copy.qta = qVal;
         if (extra.op === 'min') copy.min = qVal;
         return copy;
@@ -295,6 +464,7 @@
           } else if (Array.isArray(j.prodotti)) {
             dati = j.prodotti;
             tipo = j.tipo || tipo;
+            updateRoleUI();
             localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
           }
         } catch (_) {
@@ -307,9 +477,9 @@
     async function api(extra = {}, optimistic = false) {
       if (!pin) {
         openLock('');
-        return;
+        return null;
       }
-      if (occupato) return;
+      if (occupato) return null;
       occupato = true;
 
       if (optimistic && extra.op) {
@@ -334,19 +504,21 @@
         if (!j.ok) {
           if (j.error === 'PIN errato') {
             openLock('PIN errato.');
-            return;
+            return null;
           }
           throw new Error(j.error || 'Operazione non riuscita');
         }
 
         dati = Array.isArray(j.prodotti) ? j.prodotti : [];
         tipo = j.tipo || '';
+        updateRoleUI();
         localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
         const leftQ = getQueue().length;
         setMsg(leftQ ? `Salvato in locale (${leftQ} movimenti in attesa di rete).` : 'Magazzino aggiornato.', leftQ ? 'err' : 'ok');
         mostra();
+        return j;
       } catch (e) {
-        if (extra.op) {
+        if (extra.op && (extra.op === 'scarico' || extra.op === 'carico1' || extra.op === 'conta' || extra.op === 'min')) {
           const q = getQueue();
           if (!q.some((x) => x.id === extra.id)) {
             q.push(extra);
@@ -363,6 +535,7 @@
           } catch (_) {}
           setMsg('Errore: ' + e.message, 'err');
         }
+        return null;
       } finally {
         occupato = false;
       }
@@ -406,6 +579,8 @@
           return;
         }
         pin = val;
+        tipo = j.tipo || '';
+        updateRoleUI();
         if ($('pinRemember').checked) {
           localStorage.setItem(PIN_KEY, val);
         } else {
@@ -430,8 +605,167 @@
       api({});
     }
 
+    function clearSearch() {
+      $('cerca').value = '';
+      mostra();
+      $('cerca').focus();
+    }
+
+    function toggleNewProd(force) {
+      const panel = $('newProdPanel');
+      panel.hidden = (typeof force === 'boolean') ? !force : !panel.hidden;
+      if (!panel.hidden) {
+        $('newProdNome').focus();
+      }
+    }
+
+    async function creaNuovoProdotto() {
+      const nome = $('newProdNome').value.trim();
+      const qVal = parseFloat(String($('newProdQta').value || '0').replace(',', '.'));
+      const minVal = parseFloat(String($('newProdMin').value || '0').replace(',', '.'));
+      if (!nome) return alert('Inserisci il nome del prodotto.');
+      if (isNaN(qVal) || qVal < 0) return alert('Giacenza iniziale non valida.');
+      if (isNaN(minVal) || minVal < 0) return alert('Scorta minima non valida.');
+
+      const res = await api({
+        op: 'nuovo',
+        prodotto: nome,
+        q: qVal,
+        min: minVal,
+        id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }, false);
+
+      if (res && res.ok) {
+        $('newProdNome').value = '';
+        $('newProdQta').value = '';
+        $('newProdMin').value = '';
+        toggleNewProd(false);
+      }
+    }
+
+    function toggleMovimenti(force) {
+      const panel = $('movPanel');
+      panel.hidden = (typeof force === 'boolean') ? !force : !panel.hidden;
+      if (!panel.hidden) caricaMovimenti();
+    }
+
+    async function caricaMovimenti() {
+      if (!pin) return;
+      $('movStatus').textContent = 'Caricamento movimenti...';
+      try {
+        const r = await fetch(URL_S, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'mag', pin: pin, op: 'movimenti', limit: 50 })
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'Errore lettura movimenti');
+        const tbody = $('movBody');
+        tbody.textContent = '';
+        const list = Array.isArray(j.movimenti) ? j.movimenti : [];
+        if (!list.length) {
+          $('movStatus').textContent = 'Nessun movimento registrato.';
+          return;
+        }
+        $('movStatus').textContent = `Ultimi ${list.length} movimenti:`;
+        list.forEach((m) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${escapeHtml(m.data)}</td>
+            <td>${escapeHtml(m.tipo)}</td>
+            <td><b>${escapeHtml(m.prodotto)}</b></td>
+            <td>${escapeHtml(m.qta)}</td>
+            <td>${escapeHtml(m.dopo)}</td>
+            <td>${escapeHtml(m.utente)}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        $('movStatus').textContent = 'Errore: ' + e.message;
+      }
+    }
+
+    async function rinominaProdotto(nomeAttuale) {
+      const nuovo = prompt('Nuovo nome per "' + nomeAttuale + '":', nomeAttuale);
+      if (nuovo === null) return;
+      const trimmed = nuovo.trim();
+      if (!trimmed || trimmed === nomeAttuale) return;
+      await api({
+        op: 'rinomina',
+        prodotto: nomeAttuale,
+        nuovoNome: trimmed,
+        id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }, false);
+    }
+
+    async function eliminaProdotto(nomeAttuale) {
+      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?\n(Lo storico movimenti sul Foglio Google resta conservato)')) return;
+      await api({
+        op: 'elimina',
+        prodotto: nomeAttuale,
+        id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }, false);
+    }
+
+    function getSottoScortaList() {
+      return dati.filter((p) => {
+        const qta = Number(p.qta) || 0;
+        const min = Number(p.min) || 0;
+        return min > 0 && qta <= min;
+      });
+    }
+
+    async function shareSottoScorta() {
+      const low = getSottoScortaList();
+      if (!low.length) {
+        return alert('Nessun prodotto sotto scorta al momento.');
+      }
+      const oggi = new Date().toLocaleDateString('it-IT');
+      const righe = low.map((p) => {
+        const qta = Number(p.qta) || 0;
+        const min = Number(p.min) || 0;
+        return `- ${p.nome}: giacenza ${qta} (scorta min ${min})`;
+      });
+      const testo = `Lista prodotti sotto scorta (${oggi}):\n\n` + righe.join('\n');
+
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'Lista sotto scorta magazzino', text: testo });
+          return;
+        } catch (e) {
+          if (e.name === 'AbortError') return;
+        }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(testo);
+          alert('Lista sotto scorta copiata negli appunti (' + low.length + ' prodotti)!');
+          return;
+        } catch (_) {}
+      }
+      prompt('Copia la lista sotto scorta:', testo);
+    }
+
+    function stampaMagazzino() {
+      const soloSotto = $('sotto').checked;
+      const oggi = new Date().toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+      $('printTitle').textContent = soloSotto
+        ? 'Lista Ordini / Prodotti Sotto Scorta'
+        : 'Inventario Magazzino - Caffè Museo';
+      $('printSub').textContent = `Stampato il ${oggi} · ${$('conteggio').textContent}`;
+      window.print();
+    }
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
     function mostra() {
-      const qText = ($('cerca').value || '').toLowerCase().trim();
+      const rawSearch = $('cerca').value || '';
+      $('clearSearchBtn').hidden = !rawSearch.length;
+      const qText = rawSearch.toLowerCase().trim();
       const soloSotto = $('sotto').checked;
       const lista = $('lista');
       lista.textContent = '';
@@ -467,22 +801,49 @@
 
         const top = document.createElement('div');
         top.className = 'prod-top';
+
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'prod-title-wrap';
+
         const nameEl = document.createElement('div');
         nameEl.className = 'prod-name';
         nameEl.textContent = p.nome || '';
-        top.appendChild(nameEl);
+        titleWrap.appendChild(nameEl);
 
         if (isLow) {
           const badge = document.createElement('span');
           badge.className = 'badge-low';
           badge.textContent = 'SOTTO SCORTA';
-          top.appendChild(badge);
+          titleWrap.appendChild(badge);
         }
+        top.appendChild(titleWrap);
+
+        if (tipo === 'admin') {
+          const adminBtns = document.createElement('div');
+          adminBtns.className = 'prod-admin-btns';
+
+          const btnEdit = document.createElement('button');
+          btnEdit.className = 'ghost sm';
+          btnEdit.textContent = '✏️';
+          btnEdit.title = 'Rinomina prodotto';
+          btnEdit.onclick = () => rinominaProdotto(p.nome);
+          adminBtns.appendChild(btnEdit);
+
+          const btnDel = document.createElement('button');
+          btnDel.className = 'danger sm';
+          btnDel.textContent = '🗑';
+          btnDel.title = 'Elimina prodotto';
+          btnDel.onclick = () => eliminaProdotto(p.nome);
+          adminBtns.appendChild(btnDel);
+
+          top.appendChild(adminBtns);
+        }
+
         box.appendChild(top);
 
         const meta = document.createElement('div');
         meta.className = 'prod-meta';
-        meta.innerHTML = `<span>Giacenza: <b>${qta}</b></span><span>Scorta min: <b>${min}</b></span>`;
+        meta.innerHTML = `<span>Giacenza: <b>${qta}</b></span><span>Scorta min: <b>${min}</b></span><span class="print-check" style="display:none;">Conta fisica: ______</span>`;
         box.appendChild(meta);
 
         const actions = document.createElement('div');
@@ -495,6 +856,26 @@
         inp.inputMode = 'decimal';
         inp.placeholder = 'Qtà';
         actions.appendChild(inp);
+
+        const btnMinus1 = document.createElement('button');
+        btnMinus1.className = 'pri';
+        btnMinus1.style.padding = '8px 13px';
+        btnMinus1.textContent = '-1';
+        btnMinus1.title = 'Scarico rapido 1 unità';
+        btnMinus1.onclick = () => {
+          api({ op: 'scarico', prodotto: p.nome, q: 1, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+        };
+        actions.appendChild(btnMinus1);
+
+        const btnPlus1 = document.createElement('button');
+        btnPlus1.className = 'ok';
+        btnPlus1.style.padding = '8px 12px';
+        btnPlus1.textContent = '+1';
+        btnPlus1.title = 'Rettifica rapida +1 unità';
+        btnPlus1.onclick = () => {
+          api({ op: 'carico1', prodotto: p.nome, q: 1, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+        };
+        actions.appendChild(btnPlus1);
 
         const btnScarica = document.createElement('button');
         btnScarica.className = 'pri';
