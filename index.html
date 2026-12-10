@@ -819,8 +819,10 @@
       r.colli != null ? r.colli : r.quantita, r.pezzi,
       dec(r.prezzo), dec(r.sconto), dec(r.iva), dec(r.importo),
       r.lotto, r.scadenza
-    ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));\n\n    const csvContent = '﻿' + [headers.join(';'), ...rows].join('
-');\n    const blob = new Blob([csvContent], { type: \'text/csv;charset=utf-8;' });
+    ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));
+
+    const csvContent = '\ufeff' + [headers.join(';'), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -915,8 +917,15 @@
       r.data, r.fornitore, r.numeroDoc, r.prodotto,
       r.colli != null ? r.colli : r.quantita, r.pezzi,
       dec(r.prezzo), dec(r.sconto), dec(r.iva), dec(r.importo), r.lotto, r.scadenza
-    ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));\n    return '﻿' + [headers.join(';'), ...rows].join('
-');\n  }\n\n  async function shareFile(name, text, mime, title) {\n    const file = new File([text], name, { type: mime });\n    if (navigator.canShare && navigator.canShare({ files: [file] })) {\n      try { await navigator.share({ files: [file], title: title }); }\n      catch (e) { if (e.name !== \'AbortError') alert('Condivisione non riuscita: ' + e.message); }
+    ].map(val => '"' + String(val == null ? '' : val).replace(/"/g, '""') + '"').join(';'));
+    return '\ufeff' + [headers.join(';'), ...rows].join('\n');
+  }
+
+  async function shareFile(name, text, mime, title) {
+    const file = new File([text], name, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: title }); }
+      catch (e) { if (e.name !== 'AbortError') alert('Condivisione non riuscita: ' + e.message); }
     } else {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: mime }));
