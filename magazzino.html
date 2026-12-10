@@ -1,40 +1,568 @@
 <!DOCTYPE html>
-<html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Magazzino</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#111318">
-<style>body{background:#111318;color:#eee;font:17px system-ui;max-width:640px;margin:auto;padding:14px}a{color:#8cf}
-input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #444;background:#1b1e26;color:#eee}#cerca{width:100%;box-sizing:border-box}
-.p{border-bottom:1px solid #333;padding:10px 0}.p input{width:70px}.low b{color:#ff6b5e}</style></head><body>
-<a href="./">← Carico merce</a><h1>🏪 Magazzino</h1>
-<button id="inst" hidden>📲 Installa app</button>
-<p id="msg">Carico...</p><input id="cerca" placeholder="Cerca prodotto"><label><input type="checkbox" id="sotto"> Solo sotto scorta</label><div id="lista"></div>
-<script>
-const URL_S=(localStorage.getItem('bar_apps_script_url')||'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec').trim(), $=id=>document.getElementById(id);
-let pin=localStorage.getItem('bar_pin_v1'), dati=[], tipo='', occupato=false;
-async function api(extra){
-  if(occupato)return; occupato=true; $('msg').textContent='Attendi...';
-  try{
-    const r=await fetch(URL_S,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:'mag',pin:pin},extra))});
-    const j=await r.json(); if(!j.ok)throw new Error(j.error||'risposta non valida');
-    dati=j.prodotti; tipo=j.tipo; $('msg').textContent='Aggiornato'; mostra();
-  }catch(e){$('msg').textContent='Errore: '+e.message;}
-  occupato=false;
-}
-function el(t,txt){const e=document.createElement(t);if(txt)e.textContent=txt;return e;}
-function mostra(){
-  $('lista').textContent='';
-  dati.filter(p=>p.nome.toLowerCase().includes($('cerca').value.toLowerCase())&&(!$('sotto').checked||p.qta<=p.min)).forEach(p=>{
-    const d=el('div'); d.className='p'+(p.qta<=p.min?' low':'');
-    const q=el('input'); q.type='number'; q.min=0; q.inputMode='decimal';
-    d.append(el('div',p.nome),el('b','Giacenza: '+p.qta+' '),q);
-    const azione=(testo,op)=>{const b=el('button',testo);b.onclick=()=>{if(q.value!=='')api({op:op,prodotto:p.nome,q:q.value,id:'m'+Date.now()+Math.random()});};d.append(' ',b);};
-    azione('Scarica','scarico'); if(tipo!=='personale')azione('Conta','conta');
-    $('lista').append(d);
-  });
-}
-$('cerca').oninput=$('sotto').onchange=mostra;
-let inst; addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;$('inst').hidden=false;});
-$('inst').onclick=()=>{inst.prompt();$('inst').hidden=true;};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-if(!pin)pin=sessionStorage.getItem('pin');
-if(pin)api(); else $('msg').innerHTML='Entra prima da <a href="./">Carico merce</a> con "ricorda PIN" attivo.';
-</script></body></html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Magazzino - Carico Merce</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#111318" />
+  <style>
+    :root {
+      --bg: #111318;
+      --card: #1a1e26;
+      --card-2: #151921;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --border: #2e3646;
+    }
+
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+      max-width: 720px;
+      margin-inline: auto;
+      padding-bottom: 84px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+    }
+    header h1 { margin: 0; font-size: 1.2rem; color: var(--accent); }
+    .top-links { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .link-btn, button {
+      font: inherit;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 12px;
+      cursor: pointer;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    button.pri { background: var(--accent); border-color: var(--accent); color: #0f172a; }
+    button.ok { background: rgba(34, 197, 94, 0.16); border-color: var(--ok); color: #86efac; }
+    button.warn { background: rgba(245, 158, 11, 0.16); border-color: var(--warn); color: #fcd34d; }
+    button.ghost { background: transparent; color: var(--muted); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    input[type="text"], input[type="number"], input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .toolbar-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .check-lbl { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text); }
+    .check-lbl input { width: 18px; height: 18px; }
+
+    .status {
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+      min-height: 1.2em;
+    }
+    .status.err { color: #fca5a5; font-weight: 600; }
+    .status.ok { color: #86efac; font-weight: 600; }
+
+    .prod {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+    .prod.low {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(239, 68, 68, 0.08);
+    }
+    .prod-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .prod-name { font-weight: 700; font-size: 1rem; }
+    .badge-low {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .prod-meta {
+      margin-top: 6px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .prod-meta b { color: var(--text); font-size: 0.96rem; }
+    .prod.low .prod-meta b { color: #fca5a5; }
+
+    .prod-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .prod-actions input[type="number"] {
+      width: 92px;
+      padding: 8px 10px;
+    }
+
+    #lockBox {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      background: rgba(17, 19, 24, 0.96);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .lock-card {
+      width: 100%;
+      max-width: 360px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      text-align: center;
+    }
+    .lock-card input[type="password"] {
+      text-align: center;
+      font-size: 1.4rem;
+      letter-spacing: 6px;
+      margin: 12px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="lockBox">
+    <div class="lock-card">
+      <h2 style="margin:0 0 6px; color:var(--accent); font-size:1.15rem;">🏪 Accesso Magazzino</h2>
+      <p style="margin:0; font-size:0.86rem; color:var(--muted);">Inserisci un PIN abilitato al magazzino.</p>
+      <input type="password" id="pinField" inputmode="numeric" maxlength="12" placeholder="••••" />
+      <label class="check-lbl" style="justify-content:center; margin-bottom:12px; font-size:0.85rem;">
+        <input type="checkbox" id="pinRemember" checked /> Ricorda su questo dispositivo
+      </label>
+      <button class="pri" id="pinSubmit" style="width:100%;" onclick="loginPin()">Entra in magazzino</button>
+      <div id="lockErr" class="status err" style="margin-top:10px;"></div>
+      <div style="margin-top:12px;"><a href="./" style="color:var(--accent); font-size:0.85rem;">← Torna a Carico merce</a></div>
+    </div>
+  </div>
+
+  <header>
+    <h1>🏪 Magazzino</h1>
+    <div class="top-links">
+      <a class="link-btn" href="./">← Carico merce</a>
+      <button id="inst" class="ok" hidden>📲 Installa app</button>
+      <button class="ghost" onclick="refreshData()">🔄 Aggiorna</button>
+      <button class="ghost" onclick="logoutPin()">PIN</button>
+    </div>
+  </header>
+
+  <div class="card toolbar">
+    <input type="text" id="cerca" placeholder="🔍 Cerca prodotto..." oninput="mostra()" />
+    <div class="toolbar-row">
+      <label class="check-lbl">
+        <input type="checkbox" id="sotto" onchange="mostra()" /> Solo sotto scorta
+      </label>
+      <span id="conteggio">0 prodotti</span>
+    </div>
+  </div>
+
+  <div id="msg" class="status">Caricamento in corso...</div>
+  <div id="lista"></div>
+
+  <script>
+    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
+    const URL_S = (localStorage.getItem('bar_apps_script_url') || DEFAULT_URL).trim();
+    const PIN_KEY = 'bar_pin_v1';
+    const QUEUE_KEY = 'bar_mag_queue_v1';
+    const CACHE_KEY = 'bar_mag_cache_v1';
+
+    let pin = '';
+    let dati = [];
+    let tipo = '';
+    let occupato = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function setMsg(text, cls = '') {
+      const el = $('msg');
+      el.textContent = text;
+      el.className = 'status ' + cls;
+    }
+
+    function getQueue() {
+      try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); }
+      catch (_) { return []; }
+    }
+    function setQueue(q) {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+    }
+
+    function applyLocalOptimistic(extra) {
+      if (!extra || !extra.op) return;
+      const qVal = parseFloat(String(extra.q).replace(',', '.'));
+      if (isNaN(qVal)) return;
+      dati = dati.map((p) => {
+        if (p.nome !== extra.prodotto) return p;
+        const copy = Object.assign({}, p);
+        if (extra.op === 'scarico') copy.qta = Math.max(0, (Number(copy.qta) || 0) - qVal);
+        if (extra.op === 'conta') copy.qta = qVal;
+        if (extra.op === 'min') copy.min = qVal;
+        return copy;
+      });
+      localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
+      mostra();
+    }
+
+    async function flushQueue() {
+      if (!pin || !navigator.onLine) return;
+      const queue = getQueue();
+      if (!queue.length) return;
+      const rest = [];
+      for (const item of queue) {
+        try {
+          const r = await fetch(URL_S, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(Object.assign({ action: 'mag', pin: pin }, item))
+          });
+          const j = await r.json();
+          if (!j.ok) {
+            if (j.error === 'PIN errato') {
+              openLock('PIN non valido o scaduto.');
+              return;
+            }
+            rest.push(item);
+          } else if (Array.isArray(j.prodotti)) {
+            dati = j.prodotti;
+            tipo = j.tipo || tipo;
+            localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
+          }
+        } catch (_) {
+          rest.push(item);
+        }
+      }
+      setQueue(rest);
+    }
+
+    async function api(extra = {}, optimistic = false) {
+      if (!pin) {
+        openLock('');
+        return;
+      }
+      if (occupato) return;
+      occupato = true;
+
+      if (optimistic && extra.op) {
+        applyLocalOptimistic(extra);
+      }
+
+      const pendingCount = getQueue().length;
+      setMsg(pendingCount ? `Sincronizzo (${pendingCount} in coda)...` : 'Aggiornamento in corso...');
+
+      try {
+        await flushQueue();
+        const r = await fetch(URL_S, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(Object.assign({ action: 'mag', pin: pin }, extra))
+        });
+        const text = await r.text();
+        let j;
+        try { j = JSON.parse(text); }
+        catch (_) { throw new Error('Risposta non JSON dal server'); }
+
+        if (!j.ok) {
+          if (j.error === 'PIN errato') {
+            openLock('PIN errato.');
+            return;
+          }
+          throw new Error(j.error || 'Operazione non riuscita');
+        }
+
+        dati = Array.isArray(j.prodotti) ? j.prodotti : [];
+        tipo = j.tipo || '';
+        localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
+        const leftQ = getQueue().length;
+        setMsg(leftQ ? `Salvato in locale (${leftQ} movimenti in attesa di rete).` : 'Magazzino aggiornato.', leftQ ? 'err' : 'ok');
+        mostra();
+      } catch (e) {
+        if (extra.op) {
+          const q = getQueue();
+          if (!q.some((x) => x.id === extra.id)) {
+            q.push(extra);
+            setQueue(q);
+          }
+          setMsg('Senza rete: movimento salvato in coda, verrà inviato appena torna la connessione.', 'err');
+        } else {
+          try {
+            const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+            if (Array.isArray(cached) && cached.length) {
+              dati = cached;
+              mostra();
+            }
+          } catch (_) {}
+          setMsg('Errore: ' + e.message, 'err');
+        }
+      } finally {
+        occupato = false;
+      }
+    }
+
+    function openLock(errText = '') {
+      $('lockBox').style.display = 'flex';
+      $('lockErr').textContent = errText;
+      $('pinField').value = '';
+      setTimeout(() => $('pinField').focus(), 50);
+    }
+
+    function closeLock() {
+      $('lockBox').style.display = 'none';
+      $('lockErr').textContent = '';
+    }
+
+    async function loginPin() {
+      const val = $('pinField').value.trim();
+      if (!val) {
+        $('lockErr').textContent = 'Inserisci il PIN.';
+        return;
+      }
+      $('pinSubmit').disabled = true;
+      $('lockErr').textContent = 'Verifico...';
+      try {
+        const r = await fetch(URL_S, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'check', pin: val })
+        });
+        const j = await r.json();
+        if (!j.ok) {
+          $('lockErr').textContent = j.error || 'PIN non valido.';
+          $('pinSubmit').disabled = false;
+          return;
+        }
+        if (!j.magazzino) {
+          $('lockErr').textContent = 'Questo PIN non ha il modulo Magazzino attivo.';
+          $('pinSubmit').disabled = false;
+          return;
+        }
+        pin = val;
+        if ($('pinRemember').checked) {
+          localStorage.setItem(PIN_KEY, val);
+        } else {
+          localStorage.removeItem(PIN_KEY);
+        }
+        closeLock();
+        await api({});
+      } catch (e) {
+        $('lockErr').textContent = 'Errore di rete: ' + e.message;
+      } finally {
+        $('pinSubmit').disabled = false;
+      }
+    }
+
+    function logoutPin() {
+      pin = '';
+      localStorage.removeItem(PIN_KEY);
+      openLock('');
+    }
+
+    function refreshData() {
+      api({});
+    }
+
+    function mostra() {
+      const qText = ($('cerca').value || '').toLowerCase().trim();
+      const soloSotto = $('sotto').checked;
+      const lista = $('lista');
+      lista.textContent = '';
+
+      const filtrati = dati.filter((p) => {
+        const nome = String(p.nome || '');
+        const qta = Number(p.qta) || 0;
+        const min = Number(p.min) || 0;
+        const matchNome = !qText || nome.toLowerCase().includes(qText);
+        const matchScorta = !soloSotto || (min > 0 && qta <= min);
+        return matchNome && matchScorta;
+      });
+
+      $('conteggio').textContent = `${filtrati.length} / ${dati.length} prodotti`;
+
+      if (!filtrati.length) {
+        const empty = document.createElement('div');
+        empty.className = 'card';
+        empty.style.color = 'var(--muted)';
+        empty.style.textAlign = 'center';
+        empty.textContent = dati.length ? 'Nessun prodotto corrisponde al filtro.' : 'Nessun prodotto in magazzino.';
+        lista.appendChild(empty);
+        return;
+      }
+
+      filtrati.forEach((p) => {
+        const qta = Number(p.qta) || 0;
+        const min = Number(p.min) || 0;
+        const isLow = min > 0 && qta <= min;
+
+        const box = document.createElement('div');
+        box.className = 'prod' + (isLow ? ' low' : '');
+
+        const top = document.createElement('div');
+        top.className = 'prod-top';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'prod-name';
+        nameEl.textContent = p.nome || '';
+        top.appendChild(nameEl);
+
+        if (isLow) {
+          const badge = document.createElement('span');
+          badge.className = 'badge-low';
+          badge.textContent = 'SOTTO SCORTA';
+          top.appendChild(badge);
+        }
+        box.appendChild(top);
+
+        const meta = document.createElement('div');
+        meta.className = 'prod-meta';
+        meta.innerHTML = `<span>Giacenza: <b>${qta}</b></span><span>Scorta min: <b>${min}</b></span>`;
+        box.appendChild(meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'prod-actions';
+
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.min = '0';
+        inp.step = 'any';
+        inp.inputMode = 'decimal';
+        inp.placeholder = 'Qtà';
+        actions.appendChild(inp);
+
+        const btnScarica = document.createElement('button');
+        btnScarica.className = 'pri';
+        btnScarica.textContent = 'Scarica';
+        btnScarica.onclick = () => {
+          const v = parseFloat(String(inp.value).replace(',', '.'));
+          if (isNaN(v) || v <= 0) return alert('Inserisci una quantità maggiore di zero da scaricare.');
+          inp.value = '';
+          api({ op: 'scarico', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+        };
+        actions.appendChild(btnScarica);
+
+        if (tipo !== 'personale') {
+          const btnConta = document.createElement('button');
+          btnConta.className = 'ok';
+          btnConta.textContent = 'Conta';
+          btnConta.onclick = () => {
+            const v = parseFloat(String(inp.value).replace(',', '.'));
+            if (isNaN(v) || v < 0) return alert('Inserisci una giacenza valida (>= 0).');
+            inp.value = '';
+            api({ op: 'conta', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+          };
+          actions.appendChild(btnConta);
+
+          const btnMin = document.createElement('button');
+          btnMin.className = 'warn';
+          btnMin.textContent = 'Scorta min';
+          btnMin.onclick = () => {
+            const v = parseFloat(String(inp.value).replace(',', '.'));
+            if (isNaN(v) || v < 0) return alert('Inserisci la soglia minima (>= 0) nel campo quantità.');
+            inp.value = '';
+            api({ op: 'min', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+          };
+          actions.appendChild(btnMin);
+        }
+
+        box.appendChild(actions);
+        lista.appendChild(box);
+      });
+    }
+
+    $('pinField').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loginPin();
+    });
+
+    window.addEventListener('online', () => {
+      flushQueue().then(() => { if (pin) api({}); });
+    });
+
+    let deferredInstall = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstall = e;
+      $('inst').hidden = false;
+    });
+    $('inst').addEventListener('click', async () => {
+      if (!deferredInstall) return;
+      deferredInstall.prompt();
+      await deferredInstall.userChoice;
+      deferredInstall = null;
+      $('inst').hidden = true;
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+
+    const savedPin = (localStorage.getItem(PIN_KEY) || '').trim();
+    if (savedPin) {
+      pin = savedPin;
+      api({});
+    } else {
+      openLock('');
+    }
+  </script>
+</body>
+</html>
