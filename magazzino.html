@@ -407,14 +407,16 @@
   <div id="lista"></div>
 
   <script>
-    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
-    const OLD_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
+    const MAG_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
+    const DDT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
+
     let savedUrl = (localStorage.getItem('bar_apps_script_url') || '').trim();
-    if (!savedUrl || savedUrl === OLD_URL) {
-      savedUrl = DEFAULT_URL;
+    if (!savedUrl || savedUrl === DDT_URL) {
+      savedUrl = MAG_URL;
       localStorage.setItem('bar_apps_script_url', savedUrl);
     }
     const URL_S = savedUrl;
+
     const PIN_KEY = 'bar_pin_v1';
     const QUEUE_KEY = 'bar_mag_queue_v1';
     const CACHE_KEY = 'bar_mag_cache_v1';
@@ -498,8 +500,6 @@
       mostra();
     }
 
-    // Bug 3 & Bug 4: unico ciclo worker che svuota la coda in ordine FIFO,
-    // distinguendo errori di rete (restano in coda) da rifiuti del server (scartati e segnalati)
     async function processQueue(fetchLatestIfEmpty = false) {
       if (!pin) {
         openLock('');
@@ -538,7 +538,6 @@
             }
             respText = await r.text();
           } catch (_) {
-            // Errore di rete / offline: interrompi ciclo e mantieni la coda
             networkFailed = true;
             break;
           }
@@ -547,7 +546,6 @@
           try {
             j = JSON.parse(respText);
           } catch (_) {
-            // Risposta non JSON (es. errore HTML temporaneo): trattala come rete/server instabile e riprova dopo
             networkFailed = true;
             break;
           }
@@ -557,8 +555,6 @@
               openLock('PIN non valido o scaduto.');
               return;
             }
-            // Rifiuto esplicito del server (es. "Operazione non consentita al personale" o "Prodotto non trovato"):
-            // rimuovi l'elemento dalla coda per non bloccare il resto e mostra l'errore!
             const currentQ = getQueue();
             currentQ.shift();
             setQueue(currentQ);
@@ -566,7 +562,6 @@
             continue;
           }
 
-          // Successo: rimuovi dalla coda e aggiorna stato
           const currentQ = getQueue();
           currentQ.shift();
           setQueue(currentQ);
@@ -582,7 +577,6 @@
           mostra();
         }
 
-        // Se richiesto un refresh completo o se c'è stato un rifiuto server (per riallineare l'ottimismo locale)
         if (!networkFailed && (fetchLatestIfEmpty || needsRefreshAfterFlush || lastServerError)) {
           needsRefreshAfterFlush = false;
           if (!navigator.onLine) {
@@ -633,7 +627,6 @@
       }
     }
 
-    // Accoda il movimento (se presente) e avvia il worker singolo
     function api(extra = {}, optimistic = false) {
       if (!pin) {
         openLock('');
@@ -733,7 +726,8 @@
     }
 
     async function inizializzaMagazzino() {
-      if (!confirm('Importare in magazzino l\'elenco prodotti dal foglio Carichi con giacenza iniziale 0?\nPotrai poi impostare le giacenze reali con "Imposta qtà".')) return;
+      if (!confirm('Importare in magazzino l'elenco prodotti dal foglio Carichi con giacenza iniziale 0?
+Potrai poi impostare le giacenze reali con "Imposta qtà".')) return;
       await api({
         op: 'inizializza',
         id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
@@ -822,7 +816,8 @@
       const nextActive = !currentlyActive;
       const msgConfirm = nextActive
         ? 'Riattivare "' + p.nome + '" in magazzino?'
-        : 'Mettere "' + p.nome + '" in grigio come disattivato (non più acquistato)?\nResterà visibile solo spuntando "Mostra disattivati" e non entrerà negli avvisi sotto scorta.';
+        : 'Mettere "' + p.nome + '" in grigio come disattivato (non più acquistato)?
+Resterà visibile solo spuntando "Mostra disattivati" e non entrerà negli avvisi sotto scorta.';
       if (!confirm(msgConfirm)) return;
       await api({
         op: 'attiva',
@@ -833,7 +828,8 @@
     }
 
     async function eliminaProdotto(nomeAttuale) {
-      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?\n(Lo storico movimenti sul Foglio Google resta conservato)')) return;
+      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?
+(Lo storico movimenti sul Foglio Google resta conservato)')) return;
       await api({
         op: 'elimina',
         prodotto: nomeAttuale,
@@ -861,7 +857,10 @@
         const min = Number(p.min) || 0;
         return `- ${p.nome}: giacenza ${qta} (scorta min ${min})`;
       });
-      const testo = `Lista prodotti sotto scorta (${oggi}):\n\n` + righe.join('\n');
+      const testo = `Lista prodotti sotto scorta (${oggi}):
+
+` + righe.join('
+');
 
       if (navigator.share) {
         try {
@@ -904,7 +903,6 @@
       const soloSotto = $('sotto').checked;
       const lista = $('lista');
 
-      // Bug 8: conserva eventuali quantità già digitate sugli altri prodotti prima di ricostruire la lista
       const draftQta = {};
       lista.querySelectorAll('.prod[data-prod]').forEach((el) => {
         const inp = el.querySelector('input[type="number"]');
@@ -1137,7 +1135,6 @@
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
 
-    // Carica subito cache + ruolo prima di tentare la rete (Bug 5)
     loadCache();
     updateRoleUI();
     if (dati.length) mostra();
