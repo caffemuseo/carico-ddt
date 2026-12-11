@@ -906,6 +906,7 @@
       lista.textContent = '';
 
       const mostraDis = $('mostraDisattivati') && $('mostraDisattivati').checked;
+      const numDisattivati = dati.filter((p) => p.attivo === false).length;
       const filtrati = dati.filter((p) => {
         const isAttivo = (p.attivo !== false);
         const nome = String(p.nome || '');
@@ -917,7 +918,17 @@
         return matchNome && matchAttivo && matchScorta;
       });
 
-      $('conteggio').textContent = filtrati.length + ' / ' + dati.length + ' prodotti';
+      // Se l'utente spunta "Mostra disattivati", porta i disattivati in cima così non si perdono in fondo alla lista
+      if (mostraDis) {
+        filtrati.sort((a, b) => {
+          const aOff = (a.attivo === false) ? 0 : 1;
+          const bOff = (b.attivo === false) ? 0 : 1;
+          if (aOff !== bOff) return aOff - bOff;
+          return String(a.nome || '').localeCompare(String(b.nome || ''), 'it');
+        });
+      }
+
+      $('conteggio').textContent = filtrati.length + ' / ' + dati.length + ' prodotti' + (numDisattivati ? ' (' + numDisattivati + ' disattivati)' : '');
 
       if (!filtrati.length) {
         const empty = document.createElement('div');
