@@ -500,7 +500,7 @@
       <div class="grid-3">
         <div><label>Colli</label><input type="text" class="p-colli" value="${v('colli')}" placeholder="1" oninput="syncRowQtaMag(this.closest('.item-row'))" /></div>
         <div><label>Pezzi/collo</label><input type="text" class="p-pezzi" value="${v('pezzi_per_collo')}" placeholder="16" oninput="syncRowQtaMag(this.closest('.item-row'))" /></div>
-        <div><label style="color:var(--accent);">Qtà magazzino</label><input type="text" class="p-qtamag" value="${v('qta_mag')}" placeholder="Auto" oninput="this.dataset.manual='1'" /></div>
+        <div><label style="color:var(--accent);">Qtà magazzino</label><input type="text" class="p-qtamag" value="${v('qta_mag')}" placeholder="Auto" oninput="qtaMagInput(this)" /></div>
       </div>
       <div class="grid-3">
         <div><label>Prezzo collo €</label><input type="text" class="p-prezzo" value="${v('prezzo_collo')}" placeholder="0.00" /></div>
@@ -518,6 +518,15 @@
       div.querySelector('.p-qtamag').dataset.manual = '1';
     } else {
       syncRowQtaMag(div);
+    }
+  }
+
+  function qtaMagInput(inp) {
+    if (String(inp.value).trim() === '') {
+      delete inp.dataset.manual;            // campo svuotato: torna al calcolo automatico
+      syncRowQtaMag(inp.closest('.item-row'));
+    } else {
+      inp.dataset.manual = '1';
     }
   }
 

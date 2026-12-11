@@ -355,6 +355,7 @@
     <div class="action-bar">
       <button id="btnToggleNew" class="ok sm" onclick="toggleNewProd()" hidden>+ Nuovo prodotto</button>
       <button id="btnInitMag" class="warn sm" onclick="inizializzaMagazzino()" hidden>📥 Inizializza da Carichi</button>
+      <button id="btnFailed" class="danger sm" onclick="gestisciFalliti()" hidden></button>
       <button class="sm" onclick="shareSottoScorta()">📋 Lista sotto scorta</button>
       <button class="sm" onclick="stampaMagazzino()">🖨️ Stampa</button>
       <button id="btnToggleMov" class="sm" onclick="toggleMovimenti()" hidden>📜 Ultimi movimenti</button>
@@ -407,12 +408,13 @@
   <div id="lista"></div>
 
   <script>
-    const MAG_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
-    const DDT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
+    // Stesso URL e stessa chiave di index.html: un solo deployment per DDT e Magazzino
+    const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
+    const OLD_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
 
     let savedUrl = (localStorage.getItem('bar_apps_script_url') || '').trim();
-    if (!savedUrl || savedUrl === DDT_URL) {
-      savedUrl = MAG_URL;
+    if (!savedUrl || savedUrl === OLD_URL) {
+      savedUrl = DEFAULT_URL;
       localStorage.setItem('bar_apps_script_url', savedUrl);
     }
     const URL_S = savedUrl;
@@ -420,12 +422,15 @@
     const PIN_KEY = 'bar_pin_v1';
     const QUEUE_KEY = 'bar_mag_queue_v1';
     const CACHE_KEY = 'bar_mag_cache_v1';
+    const FAILED_KEY = 'bar_mag_failed_v1';
+    const MAX_TRY = 4;
 
     let pin = '';
     let dati = [];
     let tipo = '';
     let flushing = false;
     let needsRefreshAfterFlush = false;
+    let retryTimer = null;
 
     const $ = (id) => document.getElementById(id);
 
@@ -472,7 +477,7 @@
       localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
     }
 
-    function applyLocalOptimistic(extra) {
+    function applyOpToData(extra) {
       if (!extra || !extra.op) return;
       if (extra.op === 'attiva') {
         dati = dati.map((p) => {
@@ -481,8 +486,6 @@
           copy.attivo = !!extra.attivo;
           return copy;
         });
-        saveCache();
-        mostra();
         return;
       }
       const qVal = parseFloat(String(extra.q).replace(',', '.'));
@@ -496,22 +499,77 @@
         if (extra.op === 'min') copy.min = qVal;
         return copy;
       });
+    }
+
+    function applyLocalOptimistic(extra) {
+      applyOpToData(extra);
       saveCache();
       mostra();
+    }
+
+    // Dopo ogni risposta del server riapplica i movimenti ancora in coda, così la giacenza non "torna indietro"
+    function reapplyQueue() {
+      getQueue().forEach(applyOpToData);
+    }
+
+    function getFailed() {
+      try { return JSON.parse(localStorage.getItem(FAILED_KEY) || '[]'); }
+      catch (_) { return []; }
+    }
+    function setFailed(f) {
+      localStorage.setItem(FAILED_KEY, JSON.stringify(f));
+      updateFailedUI();
+    }
+    function updateFailedUI() {
+      const n = getFailed().length;
+      const b = $('btnFailed');
+      b.hidden = !n;
+      b.textContent = '⚠️ ' + n + ' non inviat' + (n === 1 ? 'o' : 'i');
+    }
+    function gestisciFalliti() {
+      const f = getFailed();
+      if (!f.length) return;
+      const elenco = f.slice(0, 8).map((x) =>
+        '- ' + (x.op || '') + ' ' + (x.prodotto || '') + (x.q !== undefined && x.q !== '' ? ' (' + x.q + ')' : '')
+      ).join('\n');
+      if (confirm(f.length + ' movimenti non sono stati inviati al server:\n\n' + elenco +
+          '\n\nOK = riprova a inviarli\nAnnulla = scegli se scartarli')) {
+        const q = getQueue();
+        f.forEach((x) => { x._try = 0; q.push(x); });
+        setQueue(q);
+        setFailed([]);
+        reapplyQueue();
+        saveCache();
+        mostra();
+        processQueue(false);
+      } else if (confirm('Scartare definitivamente questi movimenti?')) {
+        setFailed([]);
+      }
+    }
+
+    function scheduleRetry() {
+      if (retryTimer) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (pin && getQueue().length) processQueue(false);
+      }, 10000);
     }
 
     async function processQueue(fetchLatestIfEmpty = false) {
       if (!pin) {
         openLock('');
-        return;
+        return null;
       }
       if (flushing) {
         if (fetchLatestIfEmpty) needsRefreshAfterFlush = true;
-        return;
+        return null;
       }
       flushing = true;
       let lastServerError = '';
       let networkFailed = false;
+      let stopped = false;      // true = ci siamo fermati con elementi ancora in coda
+      let badServer = false;    // risposta anomala/temporanea (non è un rifiuto definitivo)
+      let movedToFailed = 0;
 
       try {
         while (true) {
@@ -520,13 +578,16 @@
 
           if (!navigator.onLine) {
             networkFailed = true;
+            stopped = true;
             break;
           }
 
           setMsg('Invio movimenti (' + queue.length + ' in coda)...');
           const item = queue[0];
 
-          let respText;
+          // kind: '' = risposta valida, 'net' = niente rete, 'bad' = HTTP/JSON anomalo o errore temporaneo (retry)
+          let kind = '';
+          let j = null;
           try {
             const r = await fetch(URL_S, {
               method: 'POST',
@@ -534,27 +595,51 @@
               body: JSON.stringify(Object.assign({ action: 'mag', pin: pin }, item))
             });
             if (!r.ok) {
-              throw new Error('HTTP ' + r.status);
+              kind = 'bad';
+            } else {
+              const txt = await r.text();
+              try { j = JSON.parse(txt); } catch (_) { kind = 'bad'; }
             }
-            respText = await r.text();
           } catch (_) {
+            kind = 'net';
+          }
+          if (!kind && j && !j.ok && j.retry) kind = 'bad';
+
+          if (kind === 'net') {
             networkFailed = true;
+            stopped = true;
             break;
           }
 
-          let j;
-          try {
-            j = JSON.parse(respText);
-          } catch (_) {
-            networkFailed = true;
+          if (kind === 'bad') {
+            const cur = getQueue();
+            if (cur.length && cur[0].id === item.id) {
+              cur[0]._try = (cur[0]._try || 0) + 1;
+              if (cur[0]._try >= MAX_TRY) {
+                // Non blocca più la coda: lo mettiamo da parte e si va avanti
+                const dead = cur.shift();
+                setQueue(cur);
+                const f = getFailed();
+                f.push(dead);
+                setFailed(f);
+                movedToFailed++;
+                continue;
+              }
+              setQueue(cur);
+            }
+            lastServerError = (j && j.error) ? j.error : 'Risposta anomala dal server';
+            badServer = true;
+            stopped = true;
             break;
           }
 
           if (!j.ok) {
             if (j.error === 'PIN errato') {
+              stopped = true;
               openLock('PIN non valido o scaduto.');
-              return;
+              return null;
             }
+            // Rifiuto definitivo (es. "Prodotto non trovato", operazione non consentita): si scarta
             const currentQ = getQueue();
             currentQ.shift();
             setQueue(currentQ);
@@ -572,15 +657,17 @@
           if (j.tipo) {
             tipo = j.tipo;
           }
+          reapplyQueue();
           updateRoleUI();
           saveCache();
           mostra();
         }
 
-        if (!networkFailed && (fetchLatestIfEmpty || needsRefreshAfterFlush || lastServerError)) {
+        if (!stopped && (fetchLatestIfEmpty || needsRefreshAfterFlush || lastServerError)) {
           needsRefreshAfterFlush = false;
           if (!navigator.onLine) {
             networkFailed = true;
+            stopped = true;
           } else {
             try {
               setMsg('Aggiornamento magazzino...');
@@ -592,38 +679,53 @@
               const j = await r.json();
               if (!j.ok) {
                 if (j.error === 'PIN errato') {
+                  stopped = true;
                   openLock('PIN errato.');
-                  return;
+                  return null;
                 }
                 lastServerError = j.error || 'Errore aggiornamento';
               } else {
                 dati = Array.isArray(j.prodotti) ? j.prodotti : [];
                 tipo = j.tipo || tipo;
+                reapplyQueue();   // movimenti toccati mentre il rinfresco era in corso
                 updateRoleUI();
                 saveCache();
                 mostra();
               }
             } catch (_) {
               networkFailed = true;
+              stopped = true;
             }
           }
         }
 
         const rem = getQueue().length;
-        if (lastServerError) {
+        if (movedToFailed) {
+          setMsg(movedToFailed + ' movimenti non inviati dopo vari tentativi: tocca "⚠️ non inviati" per gestirli.', 'err');
+        } else if (badServer) {
+          setMsg('Il server non risponde correttamente (' + lastServerError + '): ' + rem + ' in coda, riprovo tra poco.', 'err');
+        } else if (lastServerError) {
           setMsg('Errore server: ' + lastServerError, 'err');
-        } else if (networkFailed || rem > 0) {
+        } else if (networkFailed) {
           setMsg(
             rem > 0
               ? 'Senza rete: ' + rem + ' moviment' + (rem === 1 ? 'o salvato' : 'i salvati') + ' in coda, verranno inviati appena torna la connessione.'
               : 'Senza rete: visualizzo i dati salvati sul dispositivo.',
             'err'
           );
+        } else if (rem > 0) {
+          setMsg('Invio movimenti (' + rem + ' in coda)...');
         } else {
           setMsg('Magazzino aggiornato.', 'ok');
         }
+        return { error: lastServerError, queued: rem };
       } finally {
         flushing = false;
+        const left = getQueue().length;
+        if (left) {
+          if (stopped) scheduleRetry();                         // rete/server KO: ritenta tra 10 s
+          else setTimeout(() => processQueue(false), 0);        // arrivati movimenti mentre eravamo occupati
+        }
       }
     }
 
@@ -701,7 +803,10 @@
       }
     }
 
-    function logoutPin() {
+    async function logoutPin() {
+      if (pin && getQueue().length) await processQueue(false);
+      const left = getQueue().length;
+      if (left && !confirm(left + ' movimenti non ancora inviati: verrebbero inviati con il PIN successivo.\nUscire comunque?')) return;
       pin = '';
       localStorage.removeItem(PIN_KEY);
       openLock('');
@@ -741,7 +846,7 @@
       if (isNaN(qVal) || qVal < 0) return alert('Giacenza iniziale non valida.');
       if (isNaN(minVal) || minVal < 0) return alert('Scorta minima non valida.');
 
-      await api({
+      const res = await api({
         op: 'nuovo',
         prodotto: nome,
         q: qVal,
@@ -749,6 +854,7 @@
         id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
       }, false);
 
+      if (res && res.error) return;   // rifiutato dal server: il form resta com'è
       $('newProdNome').value = '';
       $('newProdQta').value = '';
       $('newProdMin').value = '';
@@ -1140,6 +1246,7 @@
 
     loadCache();
     updateRoleUI();
+    updateFailedUI();
     if (dati.length) mostra();
 
     const savedPin = (localStorage.getItem(PIN_KEY) || '').trim();
