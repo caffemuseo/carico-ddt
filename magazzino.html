@@ -4,8 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Magazzino - Carico Merce</title>
-  <link rel="manifest" href="manifest.json" />
+  <link rel="manifest" href="manifest-magazzino.json" />
   <meta name="theme-color" content="#111318" />
+  <link rel="icon" type="image/png" href="icon-magazzino-192.png" />
+  <link rel="apple-touch-icon" href="icon-magazzino-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Magazzino" />
   <style>
     :root {
       --bg: #111318;
@@ -157,6 +162,26 @@
       border-color: #252b38;
       border-style: dashed;
     }
+    .prod.merge-src {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+    }
+    .dup-pair {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      margin-top: 10px;
+    }
+    .dup-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 0;
+      font-size: 0.9rem;
+    }
+    .dup-row span.m { color: var(--muted); font-size: 0.82rem; }
     .badge-off {
       background: rgba(148, 163, 184, 0.16);
       color: #cbd5e1;
@@ -269,7 +294,7 @@
         padding: 0 !important;
         max-width: 100% !important;
       }
-      header, .toolbar, #newProdPanel, #movPanel, #msg, .prod-actions, .prod-admin-btns, #lockBox {
+      header, .toolbar, #newProdPanel, #movPanel, #dupPanel, #msg, .prod-actions, .prod-admin-btns, #lockBox {
         display: none !important;
       }
       .print-header {
@@ -356,6 +381,7 @@
       <button id="btnToggleNew" class="ok sm" onclick="toggleNewProd()" hidden>+ Nuovo prodotto</button>
       <button id="btnInitMag" class="warn sm" onclick="inizializzaMagazzino()" hidden>📥 Inizializza da Carichi</button>
       <button id="btnFailed" class="danger sm" onclick="gestisciFalliti()" hidden></button>
+      <button id="btnDup" class="sm" onclick="toggleDoppioni()" hidden>🔍 Doppioni</button>
       <button class="sm" onclick="shareSottoScorta()">📋 Lista sotto scorta</button>
       <button class="sm" onclick="stampaMagazzino()">🖨️ Stampa</button>
       <button id="btnToggleMov" class="sm" onclick="toggleMovimenti()" hidden>📜 Ultimi movimenti</button>
@@ -376,6 +402,15 @@
       <button class="pri sm" onclick="creaNuovoProdotto()">Salva prodotto</button>
       <button class="ghost sm" onclick="toggleNewProd(false)">Annulla</button>
     </div>
+  </div>
+
+  <div id="dupPanel" class="card" hidden>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="color:var(--accent); font-size:0.95rem;">🔍 Possibili prodotti doppi</strong>
+      <button class="ghost sm" onclick="toggleDoppioni(false)">✕</button>
+    </div>
+    <div id="dupStatus" class="status" style="margin-top:6px;"></div>
+    <div id="dupList"></div>
   </div>
 
   <div id="movPanel" class="card" hidden>
@@ -462,10 +497,12 @@
       const isAdmin = (tipo === 'admin');
       $('btnToggleNew').hidden = !isAdmin;
       $('btnToggleMov').hidden = !isAdmin;
+      $('btnDup').hidden = !isAdmin;
       $('btnInitMag').hidden = !(isAdmin && dati.length === 0);
       if (!isAdmin) {
         $('newProdPanel').hidden = true;
         $('movPanel').hidden = true;
+        $('dupPanel').hidden = true;
       }
     }
 
@@ -484,6 +521,19 @@
           if (p.nome !== extra.prodotto) return p;
           const copy = Object.assign({}, p);
           copy.attivo = !!extra.attivo;
+          return copy;
+        });
+        return;
+      }
+      if (extra.op === 'unisci') {
+        const src = dati.find((p) => p.nome === extra.prodotto);
+        const dst = dati.find((p) => p.nome === extra.destinazione);
+        if (!src || !dst || src === dst) return;
+        dati = dati.filter((p) => p !== src).map((p) => {
+          if (p !== dst) return p;
+          const copy = Object.assign({}, p);
+          copy.qta = Math.round(((Number(copy.qta) || 0) + (Number(src.qta) || 0)) * 1000) / 1000;
+          if (!(Number(copy.min) > 0)) copy.min = src.min;
           return copy;
         });
         return;
@@ -861,6 +911,139 @@
       toggleNewProd(false);
     }
 
+    // ---------- Doppioni e unione prodotti ----------
+    const DUP_IGNORE_KEY = 'bar_mag_dupignore_v1';
+    let mergeSource = null;
+
+    function dupTokens(nome) {
+      let s = String(nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      s = s.replace(/(\d),(\d)/g, '$1.$2');
+      s = s.replace(/(\d)\s*(cl|ml|lt|l|kg|gr|g)\b/g, (m, a, u) => a + (u === 'lt' ? 'l' : (u === 'gr' ? 'g' : u)));
+      const stop = { di: 1, da: 1, del: 1, della: 1, il: 1, la: 1, lo: 1, le: 1, con: 1, per: 1, e: 1 };
+      const toks = s.split(/[^a-z0-9.]+/).filter((t) => t && !stop[t]);
+      const nums = toks.filter((t) => /\d/.test(t));
+      const words = toks.filter((t) => !/\d/.test(t));
+      return { nums: Array.from(new Set(nums)).sort(), words: Array.from(new Set(words)) };
+    }
+
+    function simili(a, b) {
+      const A = dupTokens(a), B = dupTokens(b);
+      if (!A.words.length || !B.words.length) return false;
+      // formati diversi (33cl / 1l / 2kg) = prodotti diversi; se uno dei due non indica il formato si valuta comunque
+      if (A.nums.length && B.nums.length && A.nums.join(',') !== B.nums.join(',')) return false;
+      const inter = A.words.filter((w) => B.words.indexOf(w) >= 0).length;
+      const uni = new Set(A.words.concat(B.words)).size;
+      const minLen = Math.min(A.words.length, B.words.length);
+      if (inter / uni >= 0.6) return true;
+      return minLen >= 2 && inter === minLen;   // uno è contenuto nell'altro (es. "Coca Cola" ⊂ "Coca Cola Pet")
+    }
+
+    function pairKey(a, b) { return [a, b].sort().join('||'); }
+    function getDupIgnore() {
+      try { return JSON.parse(localStorage.getItem(DUP_IGNORE_KEY) || '[]'); } catch (_) { return []; }
+    }
+
+    function trovaDoppioni() {
+      const ignore = getDupIgnore();
+      const out = [];
+      for (let i = 0; i < dati.length; i++) {
+        for (let j = i + 1; j < dati.length; j++) {
+          if (ignore.indexOf(pairKey(dati[i].nome, dati[j].nome)) >= 0) continue;
+          if (simili(dati[i].nome, dati[j].nome)) out.push([dati[i], dati[j]]);
+        }
+      }
+      return out;
+    }
+
+    function toggleDoppioni(force) {
+      const panel = $('dupPanel');
+      panel.hidden = (typeof force === 'boolean') ? !force : !panel.hidden;
+      if (!panel.hidden) renderDoppioni();
+    }
+
+    function renderDoppioni() {
+      const list = $('dupList');
+      list.textContent = '';
+      const pairs = trovaDoppioni();
+      $('dupStatus').textContent = pairs.length
+        ? pairs.length + ' coppie da controllare. "Tieni questo" = l\'altro viene unito in questo (giacenze sommate).'
+        : 'Nessun possibile doppione trovato.';
+      pairs.forEach((pair) => {
+        const box = document.createElement('div');
+        box.className = 'dup-pair';
+        pair.forEach((p, idx) => {
+          const other = pair[1 - idx];
+          const row = document.createElement('div');
+          row.className = 'dup-row';
+          const label = document.createElement('div');
+          const b = document.createElement('b');
+          b.textContent = p.nome;
+          const m = document.createElement('span');
+          m.className = 'm';
+          m.textContent = '  giacenza ' + (Number(p.qta) || 0);
+          label.appendChild(b);
+          label.appendChild(m);
+          const btn = document.createElement('button');
+          btn.className = 'ok sm';
+          btn.textContent = 'Tieni questo';
+          btn.onclick = () => unisciProdotti(other.nome, p.nome);
+          row.appendChild(label);
+          row.appendChild(btn);
+          box.appendChild(row);
+        });
+        const no = document.createElement('button');
+        no.className = 'ghost sm';
+        no.textContent = 'Non sono doppioni';
+        no.onclick = () => {
+          const ig = getDupIgnore();
+          ig.push(pairKey(pair[0].nome, pair[1].nome));
+          localStorage.setItem(DUP_IGNORE_KEY, JSON.stringify(ig));
+          renderDoppioni();
+        };
+        box.appendChild(no);
+        list.appendChild(box);
+      });
+    }
+
+    async function unisciProdotti(daEliminare, daTenere) {
+      const src = dati.find((p) => p.nome === daEliminare);
+      const dst = dati.find((p) => p.nome === daTenere);
+      if (!src || !dst) return;
+      const msgConferma = 'Unire "' + src.nome + '" dentro "' + dst.nome + '"?\n\n' +
+        '- giacenza: ' + (Number(src.qta) || 0) + ' + ' + (Number(dst.qta) || 0) + ' = ' +
+        (Math.round(((Number(src.qta) || 0) + (Number(dst.qta) || 0)) * 1000) / 1000) + '\n' +
+        '- "' + src.nome + '" sparisce dalla lista\n' +
+        '- i prossimi DDT con quel nome caricheranno su "' + dst.nome + '"';
+      if (!confirm(msgConferma)) return;
+      mergeSource = null;
+      await api({
+        op: 'unisci',
+        prodotto: src.nome,
+        destinazione: dst.nome,
+        id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }, true);
+      if (!$('dupPanel').hidden) renderDoppioni();
+    }
+
+    // Unione manuale: tocca 🔀 sul duplicato, poi 🔀 sul prodotto da tenere
+    function avviaUnione(p) {
+      if (!mergeSource) {
+        mergeSource = p.nome;
+        setMsg('Unione: ora tocca 🔀 sul prodotto da TENERE (dentro cui unire "' + p.nome + '"). Tocca di nuovo 🔀 su "' + p.nome + '" per annullare.');
+        mostra();
+        return;
+      }
+      if (mergeSource === p.nome) {
+        mergeSource = null;
+        setMsg('Unione annullata.');
+        mostra();
+        return;
+      }
+      const sorgente = mergeSource;
+      mergeSource = null;
+      unisciProdotti(sorgente, p.nome);
+    }
+
     function toggleMovimenti(force) {
       const panel = $('movPanel');
       panel.hidden = (typeof force === 'boolean') ? !force : !panel.hidden;
@@ -1055,6 +1238,7 @@
         const box = document.createElement('div');
         box.className = 'prod' + (!isAttivo ? ' inactive' : (isLow ? ' low' : ''));
         box.dataset.prod = p.nome || '';
+        if (mergeSource && mergeSource === p.nome) box.classList.add('merge-src');
 
         const top = document.createElement('div');
         top.className = 'prod-top';
@@ -1083,6 +1267,13 @@
         if (tipo === 'admin') {
           const adminBtns = document.createElement('div');
           adminBtns.className = 'prod-admin-btns';
+
+          const btnMerge = document.createElement('button');
+          btnMerge.className = 'ghost sm';
+          btnMerge.textContent = '🔀';
+          btnMerge.title = mergeSource ? 'Unisci "' + mergeSource + '" in questo prodotto' : 'Unisci questo prodotto con un altro (doppione)';
+          btnMerge.onclick = () => avviaUnione(p);
+          adminBtns.appendChild(btnMerge);
 
           const btnToggleOff = document.createElement('button');
           btnToggleOff.className = 'ghost sm';

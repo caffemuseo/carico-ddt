@@ -676,9 +676,15 @@
     if (!toPhone && toDrive) {
       setStatus('Invio a Google Fogli...');
       try {
-        await cloudPost({ action: 'save', pin: getPin(), rows: nuovi.slice().reverse() });
-        setStatus('Inviato a Google Fogli (' + nuovi.length + ' righe). Non salvato sul telefono.');
-        return alert('Carico inviato a Google Fogli.');
+        const jr = await cloudPost({ action: 'save', pin: getPin(), rows: nuovi.slice().reverse() });
+        const nuoviMag = (jr && Array.isArray(jr.mag_nuovi)) ? jr.mag_nuovi : [];
+        setStatus('Inviato a Google Fogli (' + nuovi.length + ' righe). Non salvato sul telefono.' +
+          (nuoviMag.length ? ' Nuovi prodotti in magazzino: ' + nuoviMag.length + '.' : ''));
+        return alert('Carico inviato a Google Fogli.' + (nuoviMag.length
+          ? '\n\nCreati ' + nuoviMag.length + ' prodotti nuovi in Magazzino:\n- ' + nuoviMag.slice(0, 10).join('\n- ') +
+            (nuoviMag.length > 10 ? '\n...' : '') +
+            '\n\nSe esistevano già con un altro nome, uniscili da Magazzino → 🔍 Doppioni.'
+          : ''));
       } catch (e) {
         localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(nuovi.concat(archive)));
         renderArchive();
