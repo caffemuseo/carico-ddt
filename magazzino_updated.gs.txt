@@ -1,0 +1,295 @@
+// Modulo Magazzino: nessuna costante o funzione duplicata rispetto a ddt.gs
+const MAG_HEADERS = ["Chiave", "Prodotto", "Giacenza", "Scorta_Min", "Moltiplicatore", "Ultimo_Agg"];
+const MOV_HEADERS = ["Data", "Tipo", "Prodotto", "Quantita", "Giacenza_Dopo", "Riferimento", "Utente", "ID_Mov"];
+
+function haMag_(u) {
+  return !!(u && (u.tipo === "admin" || u.tipo === "personale" || u.magazzino === true));
+}
+
+function magFloat_(v, def) {
+  const x = parseFloat(String(v == null ? "" : v).replace(",", "."));
+  return isNaN(x) ? (def === undefined ? 0 : def) : x;
+}
+
+function normProdKey_(nome) {
+  return String(nome == null ? "" : nome)
+    .toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function magSheets_(ss) {
+  const shMag = scheda_(ss, "Magazzino", MAG_HEADERS);
+  const shMov = scheda_(ss, "Movimenti_Mag", MOV_HEADERS);
+  return { shMag: shMag, shMov: shMov };
+}
+
+function leggiProdottiMag_(shMag) {
+  const vals = shMag.getDataRange().getValues();
+  const list = [];
+  for (let i = 1; i < vals.length; i++) {
+    const nome = String(vals[i][1] || "").trim();
+    if (!nome) continue;
+    list.push({
+      riga: i + 1,
+      chiave: String(vals[i][0] || normProdKey_(nome)).trim(),
+      nome: nome,
+      qta: magFloat_(vals[i][2], 0),
+      min: magFloat_(vals[i][3], 0),
+      mult: magFloat_(vals[i][4], 1) || 1
+    });
+  }
+  list.sort(function (a, b) {
+    const aLow = a.min > 0 && a.qta <= a.min ? 0 : 1;
+    const bLow = b.min > 0 && b.qta <= b.min ? 0 : 1;
+    if (aLow !== bLow) return aLow - bLow;
+    return a.nome.localeCompare(b.nome, "it");
+  });
+  return list;
+}
+
+function leggiMovimentiMag_(shMov, limit) {
+  const lastRow = shMov.getLastRow();
+  if (lastRow <= 1) return [];
+  const max = Math.min(Number(limit) || 40, 200);
+  const startRow = Math.max(2, lastRow - max + 1);
+  const numRows = lastRow - startRow + 1;
+  const vals = shMov.getRange(startRow, 1, numRows, MOV_HEADERS.length).getValues();
+  const tz = Session.getScriptTimeZone();
+  const out = [];
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const v = vals[i];
+    const dt = (v[0] instanceof Date) ? Utilities.formatDate(v[0], tz, "dd/MM HH:mm") : String(v[0] || "");
+    out.push({
+      data: dt,
+      tipo: String(v[1] || ""),
+      prodotto: String(v[2] || ""),
+      qta: v[3] === "" ? "" : magFloat_(v[3], 0),
+      dopo: v[4] === "" ? "" : magFloat_(v[4], 0),
+      rif: String(v[5] || ""),
+      utente: String(v[6] || "")
+    });
+  }
+  return out;
+}
+
+function calcolaQtaRigaDDT_(r, multFallback) {
+  // 1. Se arriva il campo esplicito "qtaMag" dall'app (es. precompilato colli * pezzi e confermato dall'utente), usalo direttamente
+  if (r.qtaMag !== undefined && r.qtaMag !== null && String(r.qtaMag).trim() !== "") {
+    const qEsplicita = magFloat_(r.qtaMag, NaN);
+    if (!isNaN(qEsplicita)) {
+      return Math.max(0, Math.round(qEsplicita * 1000) / 1000);
+    }
+  }
+  // 2. Fallback deterministico (senza euristica sul nome): colli * pezzi se entrambi presenti, altrimenti colli * mult, altrimenti pezzi, altrimenti 1
+  const colli = magFloat_(r.colli, 0);
+  const pezzi = magFloat_(r.pezzi, 0);
+  const mult = (pezzi > 0) ? pezzi : (multFallback || 1);
+  const q = (colli > 0) ? (colli * mult) : (pezzi > 0 ? pezzi : 1);
+  return Math.max(0, Math.round(q * 1000) / 1000);
+}
+
+function caricaDaDDT_(ss, rows, u, opts) {
+  const sheets = magSheets_(ss);
+  const shMag = sheets.shMag;
+  const shMov = sheets.shMov;
+  const now = new Date();
+  const prodotti = leggiProdottiMag_(shMag);
+  const byKey = {};
+  prodotti.forEach(function (p) { byKey[p.chiave] = p; });
+
+  const movRows = [];
+  const chiNome = u && u.nome ? u.nome : (u ? u.tipo : "ddt");
+  const soloAnagraficaZero = !!(opts && opts.zeroQta);
+
+  rows.forEach(function (r, idx) {
+    const nome = String(r.prodotto || "").trim();
+    if (!nome) return;
+    const key = normProdKey_(nome);
+    if (!key) return;
+
+    const pezzi = magFloat_(r.pezzi, 0);
+    let rec = byKey[key];
+
+    if (!rec) {
+      const multInit = pezzi > 0 ? pezzi : 1;
+      const qtaCarico = soloAnagraficaZero ? 0 : calcolaQtaRigaDDT_(r, multInit);
+      const nuovaRiga = shMag.getLastRow() + 1;
+      shMag.getRange(nuovaRiga, 1, 1, MAG_HEADERS.length).setValues([[key, nome, qtaCarico, 0, multInit, now]]);
+      rec = { riga: nuovaRiga, chiave: key, nome: nome, qta: qtaCarico, min: 0, mult: multInit };
+      byKey[key] = rec;
+      movRows.push([
+        now, soloAnagraficaZero ? "INIT_ANAGRAFICA" : "CARICO_DDT", nome, qtaCarico, qtaCarico,
+        (r.fornitore || "") + " " + (r.numeroDoc || ""), chiNome,
+        "ddt_" + now.getTime() + "_" + nuovaRiga + "_" + idx
+      ]);
+    } else if (!soloAnagraficaZero) {
+      const mult = pezzi > 0 ? pezzi : (rec.mult || 1);
+      const qtaCarico = calcolaQtaRigaDDT_(r, mult);
+      if (qtaCarico <= 0) return;
+      rec.qta = Math.round((rec.qta + qtaCarico) * 1000) / 1000;
+      shMag.getRange(rec.riga, 3).setValue(rec.qta);
+      shMag.getRange(rec.riga, 6).setValue(now);
+      movRows.push([
+        now, "CARICO_DDT", rec.nome, qtaCarico, rec.qta,
+        (r.fornitore || "") + " " + (r.numeroDoc || ""), chiNome,
+        "ddt_" + now.getTime() + "_" + rec.riga + "_" + idx
+      ]);
+    }
+  });
+
+  if (movRows.length) {
+    shMov.getRange(shMov.getLastRow() + 1, 1, movRows.length, MOV_HEADERS.length).setValues(movRows);
+  }
+}
+
+function magazzino_(body, u, ssArg) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ssArg || getSheet_();
+    const sheets = magSheets_(ss);
+    const shMag = sheets.shMag;
+    const shMov = sheets.shMov;
+    const now = new Date();
+
+    if (body.op === "movimenti") {
+      return out_({
+        ok: true,
+        tipo: u.tipo,
+        movimenti: leggiMovimentiMag_(shMov, body.limit || 50)
+      });
+    }
+
+    if (body.op) {
+      const op = String(body.op).trim();
+      const nomeProd = String(body.prodotto || "").trim();
+      const movId = String(body.id || "").trim();
+      const chi = u.nome ? u.nome : u.tipo;
+
+      if (op !== "scarico" && op !== "carico1" && u.tipo === "personale") {
+        return out_({ error: "Operazione non consentita al personale" });
+      }
+
+      if (movId && shMov.getLastRow() > 1) {
+        const startCheck = Math.max(2, shMov.getLastRow() - 300 + 1);
+        const ids = shMov.getRange(startCheck, 8, shMov.getLastRow() - startCheck + 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0]).trim() === movId) {
+            return out_({ ok: true, tipo: u.tipo, prodotti: leggiProdottiMag_(shMag), duplicato: true });
+          }
+        }
+      }
+
+      // Inizializzazione esplicita su richiesta dell'admin (importa l'anagrafica dai Carichi a giacenza 0, senza ripetizioni automatiche)
+      if (op === "inizializza") {
+        if (shMag.getLastRow() > 1) {
+          return out_({ error: "Il magazzino contiene già dei prodotti. Svuotalo prima se vuoi reinizializzare l'anagrafica." });
+        }
+        const shCar = ss.getSheetByName("Carichi");
+        if (!shCar || shCar.getLastRow() <= 1) {
+          return out_({ error: "Nessun carico presente nel foglio Carichi da importare." });
+        }
+        const carVals = shCar.getDataRange().getValues().slice(1);
+        const initRows = carVals.map(function (v) {
+          return {
+            fornitore: v[1], numeroDoc: v[2], prodotto: v[3], colli: v[4], pezzi: v[5]
+          };
+        });
+        caricaDaDDT_(ss, initRows, { tipo: "init", nome: chi }, { zeroQta: true });
+        return out_({ ok: true, tipo: u.tipo, prodotti: leggiProdottiMag_(shMag) });
+      }
+
+      if (op === "nuovo") {
+        if (!nomeProd) return out_({ error: "Inserisci il nome del prodotto" });
+        const qInit = Math.max(0, Math.round(magFloat_(body.q, 0) * 1000) / 1000);
+        const minInit = Math.max(0, Math.round(magFloat_(body.min, 0) * 1000) / 1000);
+        const keyNew = normProdKey_(nomeProd);
+        const esistenti = leggiProdottiMag_(shMag);
+        for (let i = 0; i < esistenti.length; i++) {
+          if (esistenti[i].chiave === keyNew || esistenti[i].nome.toLowerCase() === nomeProd.toLowerCase()) {
+            return out_({ error: "Prodotto già presente in magazzino: " + esistenti[i].nome });
+          }
+        }
+        const nuovaRiga = shMag.getLastRow() + 1;
+        shMag.getRange(nuovaRiga, 1, 1, MAG_HEADERS.length).setValues([[keyNew, nomeProd, qInit, minInit, 1, now]]);
+        shMov.appendRow([now, "NUOVO_PROD", nomeProd, qInit, qInit, "App Magazzino", chi, movId]);
+        return out_({ ok: true, tipo: u.tipo, prodotti: leggiProdottiMag_(shMag) });
+      }
+
+      const key = normProdKey_(nomeProd);
+      const prodotti = leggiProdottiMag_(shMag);
+      let rec = null;
+      for (let i = 0; i < prodotti.length; i++) {
+        if (prodotti[i].chiave === key || prodotti[i].nome.toLowerCase() === nomeProd.toLowerCase()) {
+          rec = prodotti[i];
+          break;
+        }
+      }
+
+      // Bug 6: solo "nuovo" crea prodotti; se rinominato o eliminato risponde "Prodotto non trovato"
+      if (!rec) {
+        return out_({ error: "Prodotto non trovato: " + (nomeProd || "(vuoto)") });
+      }
+
+      if (op === "elimina") {
+        shMag.deleteRow(rec.riga);
+        shMov.appendRow([now, "ELIMINA_PROD", rec.nome, 0, 0, "App Magazzino", chi, movId]);
+        return out_({ ok: true, tipo: u.tipo, prodotti: leggiProdottiMag_(shMag) });
+      }
+
+      if (op === "rinomina") {
+        const nuovoNome = String(body.nuovoNome || "").trim();
+        if (!nuovoNome) return out_({ error: "Nuovo nome non valido" });
+        const nuovaChiave = normProdKey_(nuovoNome);
+        for (let i = 0; i < prodotti.length; i++) {
+          if (prodotti[i].riga !== rec.riga && (prodotti[i].chiave === nuovaChiave || prodotti[i].nome.toLowerCase() === nuovoNome.toLowerCase())) {
+            return out_({ error: "Esiste già un prodotto con questo nome: " + prodotti[i].nome });
+          }
+        }
+        const vecchioNome = rec.nome;
+        shMag.getRange(rec.riga, 1, 1, 2).setValues([[nuovaChiave, nuovoNome]]);
+        shMag.getRange(rec.riga, 6).setValue(now);
+        shMov.appendRow([now, "RINOMINA", vecchioNome + " -> " + nuovoNome, 0, rec.qta, "App Magazzino", chi, movId]);
+        return out_({ ok: true, tipo: u.tipo, prodotti: leggiProdottiMag_(shMag) });
+      }
+
+      const qVal = magFloat_(body.q, NaN);
+      if (isNaN(qVal)) {
+        return out_({ error: "Dati movimento non validi" });
+      }
+
+      if (op === "scarico") {
+        rec.qta = Math.max(0, Math.round((rec.qta - Math.max(0, qVal)) * 1000) / 1000);
+        shMag.getRange(rec.riga, 3).setValue(rec.qta);
+        shMag.getRange(rec.riga, 6).setValue(now);
+      } else if (op === "carico1") {
+        rec.qta = Math.round((rec.qta + Math.max(0, qVal)) * 1000) / 1000;
+        shMag.getRange(rec.riga, 3).setValue(rec.qta);
+        shMag.getRange(rec.riga, 6).setValue(now);
+      } else if (op === "conta") {
+        rec.qta = Math.max(0, Math.round(qVal * 1000) / 1000);
+        shMag.getRange(rec.riga, 3).setValue(rec.qta);
+        shMag.getRange(rec.riga, 6).setValue(now);
+      } else if (op === "min") {
+        rec.min = Math.max(0, Math.round(qVal * 1000) / 1000);
+        shMag.getRange(rec.riga, 4).setValue(rec.min);
+        shMag.getRange(rec.riga, 6).setValue(now);
+      } else {
+        return out_({ error: "Operazione sconosciuta: " + op });
+      }
+
+      const tipoLabel = (op === "carico1") ? "RETTIFICA_+" : op.toUpperCase();
+      shMov.appendRow([now, tipoLabel, rec.nome, qVal, rec.qta, "App Magazzino", chi, movId]);
+    }
+
+    return out_({
+      ok: true,
+      tipo: u.tipo,
+      prodotti: leggiProdottiMag_(shMag)
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}

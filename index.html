@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Carico Merce & Lotti HACCP - Caffè Museo</title>
   <style>
     :root {
@@ -498,21 +498,37 @@
       <label>Prodotto (modifica libera nome o unità di misura)</label>
       <input type="text" class="p-nome" value="${v('nome')}" placeholder="Es. Tacchino (2kg) o Caffè in grani" />
       <div class="grid-3">
-        <div><label>Colli</label><input type="text" class="p-colli" value="${v('colli')}" placeholder="1" /></div>
-        <div><label>Pezzi/collo</label><input type="text" class="p-pezzi" value="${v('pezzi_per_collo')}" placeholder="16" /></div>
-        <div><label>Prezzo collo €</label><input type="text" class="p-prezzo" value="${v('prezzo_collo')}" placeholder="0.00" /></div>
+        <div><label>Colli</label><input type="text" class="p-colli" value="${v('colli')}" placeholder="1" oninput="syncRowQtaMag(this.closest('.item-row'))" /></div>
+        <div><label>Pezzi/collo</label><input type="text" class="p-pezzi" value="${v('pezzi_per_collo')}" placeholder="16" oninput="syncRowQtaMag(this.closest('.item-row'))" /></div>
+        <div><label style="color:var(--accent);">Qtà magazzino</label><input type="text" class="p-qtamag" value="${v('qta_mag')}" placeholder="Auto" oninput="this.dataset.manual='1'" /></div>
       </div>
       <div class="grid-3">
+        <div><label>Prezzo collo €</label><input type="text" class="p-prezzo" value="${v('prezzo_collo')}" placeholder="0.00" /></div>
         <div><label>Sconto %</label><input type="text" class="p-sconto" value="${v('sconto_percentuale')}" placeholder="0" /></div>
         <div><label>IVA %</label><input type="text" class="p-iva" value="${v('iva_percentuale')}" placeholder="10" /></div>
-        <div><label>Importo €</label><input type="text" class="p-importo" value="${v('importo')}" placeholder="0.00" /></div>
       </div>
+      <div><label>Importo €</label><input type="text" class="p-importo" value="${v('importo')}" placeholder="0.00" /></div>
       <div class="grid-2">
         <div><label>Lotto HACCP</label><input type="text" class="p-lotto" value="${v('lotto')}" placeholder="Lotto..." /></div>
         <div><label>Scadenza</label><input type="text" class="p-scadenza" value="${v('scadenza')}" placeholder="GG/MM/AAAA" /></div>
       </div>
     `;
     container.appendChild(div);
+    if (item.qta_mag != null && String(item.qta_mag).trim() !== '') {
+      div.querySelector('.p-qtamag').dataset.manual = '1';
+    } else {
+      syncRowQtaMag(div);
+    }
+  }
+
+  function syncRowQtaMag(row) {
+    if (!row) return;
+    const magInp = row.querySelector('.p-qtamag');
+    if (!magInp || magInp.dataset.manual === '1') return;
+    const c = num(row.querySelector('.p-colli').value);
+    const p = num(row.querySelector('.p-pezzi').value);
+    const calc = c > 0 ? (p > 0 ? c * p : c) : (p > 0 ? p : 1);
+    magInp.value = String(Math.round(calc * 1000) / 1000);
   }
 
   function num(v) {
@@ -569,6 +585,7 @@
       nomeInput.value = cleanedName;
     }
 
+    syncRowQtaMag(row);
     checkRows();
     checkTotals();
   }
@@ -636,6 +653,7 @@
       id: uid(),
       data: dataDoc, fornitore: fornitore, numeroDoc: numeroDoc,
       prodotto: g(row, '.p-nome'), colli: g(row, '.p-colli'), pezzi: g(row, '.p-pezzi'),
+      qtaMag: g(row, '.p-qtamag'),
       prezzo: g(row, '.p-prezzo'), sconto: g(row, '.p-sconto'), iva: g(row, '.p-iva'),
       importo: g(row, '.p-importo'), lotto: g(row, '.p-lotto'), scadenza: g(row, '.p-scadenza'),
       sync: toDrive ? false : true
@@ -750,7 +768,7 @@
     if (!r) return;
     populateForm({
       fornitore: r.fornitore, data: r.data, numero_documento: r.numeroDoc,
-      prodotti: [{ nome: r.prodotto, colli: r.colli, pezzi_per_collo: r.pezzi, prezzo_collo: r.prezzo,
+      prodotti: [{ nome: r.prodotto, colli: r.colli, pezzi_per_collo: r.pezzi, qta_mag: r.qtaMag, prezzo_collo: r.prezzo,
                    sconto_percentuale: r.sconto, iva_percentuale: r.iva, importo: r.importo,
                    lotto: r.lotto, scadenza: r.scadenza }]
     }, id);

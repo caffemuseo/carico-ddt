@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Magazzino - Carico Merce</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#111318" />
@@ -186,9 +186,11 @@
       display: flex;
       gap: 14px;
       flex-wrap: wrap;
+      align-items: center;
     }
     .prod-meta b { color: var(--text); font-size: 0.96rem; }
     .prod.low .prod-meta b { color: #fca5a5; }
+    .print-check { display: none; }
 
     .prod-actions {
       display: flex;
@@ -276,10 +278,10 @@
         border: 1px solid #000 !important;
       }
       .print-check {
-        display: inline-block;
+        display: inline-block !important;
         margin-left: auto;
         font-size: 9pt;
-        color: #000;
+        color: #000 !important;
       }
     }
   </style>
@@ -330,6 +332,7 @@
 
     <div class="action-bar">
       <button id="btnToggleNew" class="ok sm" onclick="toggleNewProd()" hidden>+ Nuovo prodotto</button>
+      <button id="btnInitMag" class="warn sm" onclick="inizializzaMagazzino()" hidden>📥 Inizializza da Carichi</button>
       <button class="sm" onclick="shareSottoScorta()">📋 Lista sotto scorta</button>
       <button class="sm" onclick="stampaMagazzino()">🖨️ Stampa</button>
       <button id="btnToggleMov" class="sm" onclick="toggleMovimenti()" hidden>📜 Ultimi movimenti</button>
@@ -397,7 +400,8 @@
     let pin = '';
     let dati = [];
     let tipo = '';
-    let occupato = false;
+    let flushing = false;
+    let needsRefreshAfterFlush = false;
 
     const $ = (id) => document.getElementById(id);
 
@@ -407,10 +411,29 @@
       el.className = 'status ' + cls;
     }
 
+    function saveCache() {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ tipo: tipo, prodotti: dati }));
+      } catch (_) {}
+    }
+
+    function loadCache() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+        if (Array.isArray(raw)) {
+          dati = raw;
+        } else if (raw && typeof raw === 'object') {
+          if (Array.isArray(raw.prodotti)) dati = raw.prodotti;
+          if (raw.tipo) tipo = raw.tipo;
+        }
+      } catch (_) {}
+    }
+
     function updateRoleUI() {
       const isAdmin = (tipo === 'admin');
       $('btnToggleNew').hidden = !isAdmin;
       $('btnToggleMov').hidden = !isAdmin;
+      $('btnInitMag').hidden = !(isAdmin && dati.length === 0);
       if (!isAdmin) {
         $('newProdPanel').hidden = true;
         $('movPanel').hidden = true;
@@ -438,107 +461,163 @@
         if (extra.op === 'min') copy.min = qVal;
         return copy;
       });
-      localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
+      saveCache();
       mostra();
     }
 
-    async function flushQueue() {
-      if (!pin || !navigator.onLine) return;
-      const queue = getQueue();
-      if (!queue.length) return;
-      const rest = [];
-      for (const item of queue) {
-        try {
-          const r = await fetch(URL_S, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(Object.assign({ action: 'mag', pin: pin }, item))
-          });
-          const j = await r.json();
+    // Bug 3 & Bug 4: unico ciclo worker che svuota la coda in ordine FIFO,
+    // distinguendo errori di rete (restano in coda) da rifiuti del server (scartati e segnalati)
+    async function processQueue(fetchLatestIfEmpty = false) {
+      if (!pin) {
+        openLock('');
+        return;
+      }
+      if (flushing) {
+        if (fetchLatestIfEmpty) needsRefreshAfterFlush = true;
+        return;
+      }
+      flushing = true;
+      let lastServerError = '';
+      let networkFailed = false;
+
+      try {
+        while (true) {
+          const queue = getQueue();
+          if (!queue.length) break;
+
+          if (!navigator.onLine) {
+            networkFailed = true;
+            break;
+          }
+
+          setMsg(`Invio movimenti (${queue.length} in coda)...`);
+          const item = queue[0];
+
+          let respText;
+          try {
+            const r = await fetch(URL_S, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify(Object.assign({ action: 'mag', pin: pin }, item))
+            });
+            if (!r.ok) {
+              throw new Error('HTTP ' + r.status);
+            }
+            respText = await r.text();
+          } catch (_) {
+            // Errore di rete / offline: interrompi ciclo e mantieni la coda
+            networkFailed = true;
+            break;
+          }
+
+          let j;
+          try {
+            j = JSON.parse(respText);
+          } catch (_) {
+            // Risposta non JSON (es. errore HTML temporaneo): trattala come rete/server instabile e riprova dopo
+            networkFailed = true;
+            break;
+          }
+
           if (!j.ok) {
             if (j.error === 'PIN errato') {
               openLock('PIN non valido o scaduto.');
               return;
             }
-            rest.push(item);
-          } else if (Array.isArray(j.prodotti)) {
-            dati = j.prodotti;
-            tipo = j.tipo || tipo;
-            updateRoleUI();
-            localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
+            // Rifiuto esplicito del server (es. "Operazione non consentita al personale" o "Prodotto non trovato"):
+            // rimuovi l'elemento dalla coda per non bloccare il resto e mostra l'errore!
+            const currentQ = getQueue();
+            currentQ.shift();
+            setQueue(currentQ);
+            lastServerError = j.error || 'Operazione rifiutata dal server';
+            continue;
           }
-        } catch (_) {
-          rest.push(item);
+
+          // Successo: rimuovi dalla coda e aggiorna stato
+          const currentQ = getQueue();
+          currentQ.shift();
+          setQueue(currentQ);
+
+          if (Array.isArray(j.prodotti)) {
+            dati = j.prodotti;
+          }
+          if (j.tipo) {
+            tipo = j.tipo;
+          }
+          updateRoleUI();
+          saveCache();
+          mostra();
         }
+
+        // Se richiesto un refresh completo o se c'è stato un rifiuto server (per riallineare l'ottimismo locale)
+        if (!networkFailed && (fetchLatestIfEmpty || needsRefreshAfterFlush || lastServerError)) {
+          needsRefreshAfterFlush = false;
+          if (!navigator.onLine) {
+            networkFailed = true;
+          } else {
+            try {
+              setMsg('Aggiornamento magazzino...');
+              const r = await fetch(URL_S, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: 'mag', pin: pin })
+              });
+              const j = await r.json();
+              if (!j.ok) {
+                if (j.error === 'PIN errato') {
+                  openLock('PIN errato.');
+                  return;
+                }
+                lastServerError = j.error || 'Errore aggiornamento';
+              } else {
+                dati = Array.isArray(j.prodotti) ? j.prodotti : [];
+                tipo = j.tipo || tipo;
+                updateRoleUI();
+                saveCache();
+                mostra();
+              }
+            } catch (_) {
+              networkFailed = true;
+            }
+          }
+        }
+
+        const rem = getQueue().length;
+        if (lastServerError) {
+          setMsg('Errore server: ' + lastServerError, 'err');
+        } else if (networkFailed || rem > 0) {
+          setMsg(
+            rem > 0
+              ? `Senza rete: ${rem} moviment${rem === 1 ? 'o salvato' : 'i salvati'} in coda, verranno inviati appena torna la connessione.`
+              : 'Senza rete: visualizzo i dati salvati sul dispositivo.',
+            'err'
+          );
+        } else {
+          setMsg('Magazzino aggiornato.', 'ok');
+        }
+      } finally {
+        flushing = false;
       }
-      setQueue(rest);
     }
 
-    async function api(extra = {}, optimistic = false) {
+    // Accoda il movimento (se presente) e avvia il worker singolo
+    function api(extra = {}, optimistic = false) {
       if (!pin) {
         openLock('');
-        return null;
+        return Promise.resolve(null);
       }
-      if (occupato) return null;
-      occupato = true;
-
-      if (optimistic && extra.op) {
-        applyLocalOptimistic(extra);
-      }
-
-      const pendingCount = getQueue().length;
-      setMsg(pendingCount ? `Sincronizzo (${pendingCount} in coda)...` : 'Aggiornamento in corso...');
-
-      try {
-        await flushQueue();
-        const r = await fetch(URL_S, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(Object.assign({ action: 'mag', pin: pin }, extra))
-        });
-        const text = await r.text();
-        let j;
-        try { j = JSON.parse(text); }
-        catch (_) { throw new Error('Risposta non JSON dal server'); }
-
-        if (!j.ok) {
-          if (j.error === 'PIN errato') {
-            openLock('PIN errato.');
-            return null;
-          }
-          throw new Error(j.error || 'Operazione non riuscita');
+      if (extra && extra.op) {
+        if (optimistic) {
+          applyLocalOptimistic(extra);
         }
-
-        dati = Array.isArray(j.prodotti) ? j.prodotti : [];
-        tipo = j.tipo || '';
-        updateRoleUI();
-        localStorage.setItem(CACHE_KEY, JSON.stringify(dati));
-        const leftQ = getQueue().length;
-        setMsg(leftQ ? `Salvato in locale (${leftQ} movimenti in attesa di rete).` : 'Magazzino aggiornato.', leftQ ? 'err' : 'ok');
-        mostra();
-        return j;
-      } catch (e) {
-        if (extra.op && (extra.op === 'scarico' || extra.op === 'carico1' || extra.op === 'conta' || extra.op === 'min')) {
-          const q = getQueue();
-          if (!q.some((x) => x.id === extra.id)) {
-            q.push(extra);
-            setQueue(q);
-          }
-          setMsg('Senza rete: movimento salvato in coda, verrà inviato appena torna la connessione.', 'err');
-        } else {
-          try {
-            const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
-            if (Array.isArray(cached) && cached.length) {
-              dati = cached;
-              mostra();
-            }
-          } catch (_) {}
-          setMsg('Errore: ' + e.message, 'err');
+        const q = getQueue();
+        if (!extra.id || !q.some((x) => x.id === extra.id)) {
+          q.push(extra);
+          setQueue(q);
         }
-        return null;
-      } finally {
-        occupato = false;
+        return processQueue(false);
       }
+      return processQueue(true);
     }
 
     function openLock(errText = '') {
@@ -581,6 +660,7 @@
         pin = val;
         tipo = j.tipo || '';
         updateRoleUI();
+        saveCache();
         if ($('pinRemember').checked) {
           localStorage.setItem(PIN_KEY, val);
         } else {
@@ -619,6 +699,15 @@
       }
     }
 
+    async function inizializzaMagazzino() {
+      if (!confirm('Importare in magazzino l'elenco prodotti dal foglio Carichi con giacenza iniziale 0?
+Potrai poi impostare le giacenze reali con "Imposta qtà".')) return;
+      await api({
+        op: 'inizializza',
+        id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }, false);
+    }
+
     async function creaNuovoProdotto() {
       const nome = $('newProdNome').value.trim();
       const qVal = parseFloat(String($('newProdQta').value || '0').replace(',', '.'));
@@ -627,7 +716,7 @@
       if (isNaN(qVal) || qVal < 0) return alert('Giacenza iniziale non valida.');
       if (isNaN(minVal) || minVal < 0) return alert('Scorta minima non valida.');
 
-      const res = await api({
+      await api({
         op: 'nuovo',
         prodotto: nome,
         q: qVal,
@@ -635,12 +724,10 @@
         id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
       }, false);
 
-      if (res && res.ok) {
-        $('newProdNome').value = '';
-        $('newProdQta').value = '';
-        $('newProdMin').value = '';
-        toggleNewProd(false);
-      }
+      $('newProdNome').value = '';
+      $('newProdQta').value = '';
+      $('newProdMin').value = '';
+      toggleNewProd(false);
     }
 
     function toggleMovimenti(force) {
@@ -699,7 +786,8 @@
     }
 
     async function eliminaProdotto(nomeAttuale) {
-      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?\n(Lo storico movimenti sul Foglio Google resta conservato)')) return;
+      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?
+(Lo storico movimenti sul Foglio Google resta conservato)')) return;
       await api({
         op: 'elimina',
         prodotto: nomeAttuale,
@@ -768,6 +856,16 @@
       const qText = rawSearch.toLowerCase().trim();
       const soloSotto = $('sotto').checked;
       const lista = $('lista');
+
+      // Bug 8: conserva eventuali quantità già digitate sugli altri prodotti prima di ricostruire la lista
+      const draftQta = {};
+      lista.querySelectorAll('.prod[data-prod]').forEach((el) => {
+        const inp = el.querySelector('input[type="number"]');
+        if (inp && inp.value !== '') {
+          draftQta[el.dataset.prod] = inp.value;
+        }
+      });
+
       lista.textContent = '';
 
       const filtrati = dati.filter((p) => {
@@ -798,6 +896,7 @@
 
         const box = document.createElement('div');
         box.className = 'prod' + (isLow ? ' low' : '');
+        box.dataset.prod = p.nome || '';
 
         const top = document.createElement('div');
         top.className = 'prod-top';
@@ -843,7 +942,7 @@
 
         const meta = document.createElement('div');
         meta.className = 'prod-meta';
-        meta.innerHTML = `<span>Giacenza: <b>${qta}</b></span><span>Scorta min: <b>${min}</b></span><span class="print-check" style="display:none;">Conta fisica: ______</span>`;
+        meta.innerHTML = `<span>Giacenza: <b>${qta}</b></span><span>Scorta min: <b>${min}</b></span><span class="print-check">Conta fisica: ______</span>`;
         box.appendChild(meta);
 
         const actions = document.createElement('div');
@@ -855,6 +954,7 @@
         inp.step = 'any';
         inp.inputMode = 'decimal';
         inp.placeholder = 'Qtà';
+        if (draftQta[p.nome]) inp.value = draftQta[p.nome];
         actions.appendChild(inp);
 
         const btnMinus1 = document.createElement('button');
@@ -903,7 +1003,7 @@
         if (tipo !== 'personale') {
           const btnConta = document.createElement('button');
           btnConta.className = 'ok';
-          btnConta.textContent = 'Imposta qtè';
+          btnConta.textContent = 'Imposta qtà';
           btnConta.title = 'Imposta la giacenza esatta (es. dopo inventario o correzione peso/colli)';
           btnConta.onclick = () => {
             const raw = inp.value.trim();
@@ -953,7 +1053,7 @@
     });
 
     window.addEventListener('online', () => {
-      flushQueue().then(() => { if (pin) api({}); });
+      if (pin) processQueue(true);
     });
 
     let deferredInstall = null;
@@ -973,6 +1073,11 @@
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
+
+    // Carica subito cache + ruolo prima di tentare la rete (Bug 5)
+    loadCache();
+    updateRoleUI();
+    if (dati.length) mostra();
 
     const savedPin = (localStorage.getItem(PIN_KEY) || '').trim();
     if (savedPin) {
