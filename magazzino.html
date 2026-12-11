@@ -700,8 +700,7 @@
     }
 
     async function inizializzaMagazzino() {
-      if (!confirm('Importare in magazzino l'elenco prodotti dal foglio Carichi con giacenza iniziale 0?
-Potrai poi impostare le giacenze reali con "Imposta qtà".')) return;
+      if (!confirm('Importare in magazzino l\'elenco prodotti dal foglio Carichi con giacenza iniziale 0?\nPotrai poi impostare le giacenze reali con "Imposta qtà".')) return;
       await api({
         op: 'inizializza',
         id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
@@ -786,8 +785,7 @@ Potrai poi impostare le giacenze reali con "Imposta qtà".')) return;
     }
 
     async function eliminaProdotto(nomeAttuale) {
-      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?
-(Lo storico movimenti sul Foglio Google resta conservato)')) return;
+      if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?\n(Lo storico movimenti sul Foglio Google resta conservato)')) return;
       await api({
         op: 'elimina',
         prodotto: nomeAttuale,
