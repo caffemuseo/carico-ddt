@@ -151,6 +151,22 @@
       border-color: rgba(239, 68, 68, 0.65);
       background: rgba(239, 68, 68, 0.08);
     }
+    .prod.inactive {
+      opacity: 0.55;
+      background: #12151c;
+      border-color: #252b38;
+      border-style: dashed;
+    }
+    .badge-off {
+      background: rgba(148, 163, 184, 0.16);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
     .prod-top {
       display: flex;
       justify-content: space-between;
@@ -190,6 +206,7 @@
     }
     .prod-meta b { color: var(--text); font-size: 0.96rem; }
     .prod.low .prod-meta b { color: #fca5a5; }
+    .prod.inactive .prod-meta b { color: var(--muted); }
     .print-check { display: none; }
 
     .prod-actions {
@@ -324,9 +341,14 @@
     </div>
 
     <div class="toolbar-row">
-      <label class="check-lbl">
-        <input type="checkbox" id="sotto" onchange="mostra()" /> Solo sotto scorta
-      </label>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
+        <label class="check-lbl">
+          <input type="checkbox" id="sotto" onchange="mostra()" /> Solo sotto scorta
+        </label>
+        <label class="check-lbl">
+          <input type="checkbox" id="mostraDisattivati" onchange="mostra()" /> Mostra disattivati
+        </label>
+      </div>
       <span id="conteggio">0 prodotti</span>
     </div>
 
@@ -450,6 +472,17 @@
 
     function applyLocalOptimistic(extra) {
       if (!extra || !extra.op) return;
+      if (extra.op === 'attiva') {
+        dati = dati.map((p) => {
+          if (p.nome !== extra.prodotto) return p;
+          const copy = Object.assign({}, p);
+          copy.attivo = !!extra.attivo;
+          return copy;
+        });
+        saveCache();
+        mostra();
+        return;
+      }
       const qVal = parseFloat(String(extra.q).replace(',', '.'));
       if (isNaN(qVal)) return;
       dati = dati.map((p) => {
@@ -784,6 +817,21 @@
       }, false);
     }
 
+    async function toggleAttivaProdotto(p) {
+      const currentlyActive = (p.attivo !== false);
+      const nextActive = !currentlyActive;
+      const msgConfirm = nextActive
+        ? 'Riattivare "' + p.nome + '" in magazzino?'
+        : 'Mettere "' + p.nome + '" in grigio come disattivato (non più acquistato)?\nResterà visibile solo spuntando "Mostra disattivati" e non entrerà negli avvisi sotto scorta.';
+      if (!confirm(msgConfirm)) return;
+      await api({
+        op: 'attiva',
+        prodotto: p.nome,
+        attivo: nextActive,
+        id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      }, true);
+    }
+
     async function eliminaProdotto(nomeAttuale) {
       if (!confirm('Eliminare "' + nomeAttuale + '" dal magazzino?\n(Lo storico movimenti sul Foglio Google resta conservato)')) return;
       await api({
@@ -795,6 +843,7 @@
 
     function getSottoScortaList() {
       return dati.filter((p) => {
+        if (p.attivo === false) return false;
         const qta = Number(p.qta) || 0;
         const min = Number(p.min) || 0;
         return min > 0 && qta <= min;
@@ -866,13 +915,16 @@
 
       lista.textContent = '';
 
+      const mostraDis = $('mostraDisattivati') && $('mostraDisattivati').checked;
       const filtrati = dati.filter((p) => {
+        const isAttivo = (p.attivo !== false);
         const nome = String(p.nome || '');
         const qta = Number(p.qta) || 0;
         const min = Number(p.min) || 0;
         const matchNome = !qText || nome.toLowerCase().includes(qText);
-        const matchScorta = !soloSotto || (min > 0 && qta <= min);
-        return matchNome && matchScorta;
+        const matchAttivo = isAttivo || mostraDis || !!qText;
+        const matchScorta = !soloSotto || (isAttivo && min > 0 && qta <= min);
+        return matchNome && matchAttivo && matchScorta;
       });
 
       $('conteggio').textContent = `${filtrati.length} / ${dati.length} prodotti`;
@@ -888,12 +940,13 @@
       }
 
       filtrati.forEach((p) => {
+        const isAttivo = (p.attivo !== false);
         const qta = Number(p.qta) || 0;
         const min = Number(p.min) || 0;
-        const isLow = min > 0 && qta <= min;
+        const isLow = isAttivo && min > 0 && qta <= min;
 
         const box = document.createElement('div');
-        box.className = 'prod' + (isLow ? ' low' : '');
+        box.className = 'prod' + (!isAttivo ? ' inactive' : (isLow ? ' low' : ''));
         box.dataset.prod = p.nome || '';
 
         const top = document.createElement('div');
@@ -907,7 +960,12 @@
         nameEl.textContent = p.nome || '';
         titleWrap.appendChild(nameEl);
 
-        if (isLow) {
+        if (!isAttivo) {
+          const badgeOff = document.createElement('span');
+          badgeOff.className = 'badge-off';
+          badgeOff.textContent = 'DISATTIVATO';
+          titleWrap.appendChild(badgeOff);
+        } else if (isLow) {
           const badge = document.createElement('span');
           badge.className = 'badge-low';
           badge.textContent = 'SOTTO SCORTA';
@@ -918,6 +976,13 @@
         if (tipo === 'admin') {
           const adminBtns = document.createElement('div');
           adminBtns.className = 'prod-admin-btns';
+
+          const btnToggleOff = document.createElement('button');
+          btnToggleOff.className = 'ghost sm';
+          btnToggleOff.textContent = isAttivo ? '⏸' : '▶';
+          btnToggleOff.title = isAttivo ? 'Disattiva prodotto (non più acquistato)' : 'Riattiva prodotto';
+          btnToggleOff.onclick = () => toggleAttivaProdotto(p);
+          adminBtns.appendChild(btnToggleOff);
 
           const btnEdit = document.createElement('button');
           btnEdit.className = 'ghost sm';
