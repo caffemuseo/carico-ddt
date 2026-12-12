@@ -245,6 +245,17 @@
       width: 88px;
       padding: 8px 10px;
     }
+    .prod-actions select {
+      width: auto;
+      padding: 8px 6px;
+      font-size: 0.85rem;
+      background: var(--card-2);
+      color: inherit;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    td.neg { color: #f87171; font-weight: 700; }
+    td.warn { color: #fbbf24; }
 
     table.mov-table {
       width: 100%;
@@ -294,7 +305,7 @@
         padding: 0 !important;
         max-width: 100% !important;
       }
-      header, .toolbar, #newProdPanel, #movPanel, #dupPanel, #msg, .prod-actions, .prod-admin-btns, #lockBox {
+      header, .toolbar, #newProdPanel, #movPanel, #dupPanel, #reportPanel, #msg, .prod-actions, .prod-admin-btns, #lockBox {
         display: none !important;
       }
       .print-header {
@@ -382,6 +393,7 @@
       <button id="btnInitMag" class="warn sm" onclick="inizializzaMagazzino()" hidden>📥 Inizializza da Carichi</button>
       <button id="btnFailed" class="danger sm" onclick="gestisciFalliti()" hidden></button>
       <button id="btnDup" class="sm" onclick="toggleDoppioni()" hidden>🔍 Doppioni</button>
+      <button id="btnReport" class="sm" onclick="toggleReport()" hidden>📉 Differenze</button>
       <button class="sm" onclick="shareSottoScorta()">📋 Lista sotto scorta</button>
       <button class="sm" onclick="stampaMagazzino()">🖨️ Stampa</button>
       <button id="btnToggleMov" class="sm" onclick="toggleMovimenti()" hidden>📜 Ultimi movimenti</button>
@@ -413,6 +425,38 @@
     <div id="dupList"></div>
   </div>
 
+  <div id="reportPanel" class="card" hidden>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <strong style="color:var(--accent); font-size:0.95rem;">📉 Differenze e perdite</strong>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <select id="repGiorni" onchange="caricaReport()" style="width:auto; padding:6px;">
+          <option value="7">7 giorni</option>
+          <option value="30" selected>30 giorni</option>
+          <option value="90">90 giorni</option>
+        </select>
+        <button class="ghost sm" onclick="caricaReport()">🔄</button>
+        <button class="ghost sm" onclick="toggleReport(false)">✕</button>
+      </div>
+    </div>
+    <div id="repStatus" class="status" style="margin-top:6px;"></div>
+    <div style="overflow-x:auto;">
+      <table class="mov-table">
+        <thead>
+          <tr>
+            <th>Prodotto</th>
+            <th>Inventario Δ</th>
+            <th>Rotto / Scad.</th>
+            <th>Omaggi</th>
+            <th>Oltre giacenza</th>
+            <th>Consumo</th>
+          </tr>
+        </thead>
+        <tbody id="repBody"></tbody>
+      </table>
+    </div>
+    <div class="status" style="margin-top:8px;">Inventario Δ = somma delle differenze tra giacenza contata ("Imposta qtà") e giacenza del sistema: negativo = ammanco. "Oltre giacenza" = scarichi più grandi della giacenza (DDT non caricato o conteggio sbagliato).</div>
+  </div>
+
   <div id="movPanel" class="card" hidden>
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <strong style="color:var(--accent); font-size:0.95rem;">📜 Ultimi 50 Movimenti Magazzino</strong>
@@ -430,7 +474,9 @@
             <th>Tipo</th>
             <th>Prodotto</th>
             <th>Qtà</th>
+            <th>Δ</th>
             <th>Dopo</th>
+            <th>Causale</th>
             <th>Chi</th>
           </tr>
         </thead>
@@ -498,11 +544,13 @@
       $('btnToggleNew').hidden = !isAdmin;
       $('btnToggleMov').hidden = !isAdmin;
       $('btnDup').hidden = !isAdmin;
+      $('btnReport').hidden = !isAdmin;
       $('btnInitMag').hidden = !(isAdmin && dati.length === 0);
       if (!isAdmin) {
         $('newProdPanel').hidden = true;
         $('movPanel').hidden = true;
         $('dupPanel').hidden = true;
+        $('reportPanel').hidden = true;
       }
     }
 
@@ -1044,6 +1092,61 @@
       unisciProdotti(sorgente, p.nome);
     }
 
+    function toggleReport(force) {
+      const panel = $('reportPanel');
+      panel.hidden = (typeof force === 'boolean') ? !force : !panel.hidden;
+      if (!panel.hidden) caricaReport();
+    }
+
+    async function caricaReport() {
+      if (!pin) return;
+      $('repStatus').textContent = 'Caricamento...';
+      try {
+        const r = await fetch(URL_S, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'mag', pin: pin, op: 'report', giorni: Number($('repGiorni').value) || 30 })
+        });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'Errore report');
+        const rep = j.report || { righe: [] };
+        const tbody = $('repBody');
+        tbody.textContent = '';
+        const righe = Array.isArray(rep.righe) ? rep.righe : [];
+        if (!righe.length) {
+          $('repStatus').textContent = 'Nessun movimento negli ultimi ' + (rep.giorni || '') + ' giorni.';
+          return;
+        }
+        $('repStatus').textContent = 'Ultimi ' + rep.giorni + ' giorni, ' + righe.length + ' prodotti' +
+          (rep.parziale ? ' (attenzione: registro molto lungo, periodo parziale)' : '') + '.';
+        const num = (x) => (Number(x) || 0);
+        righe.forEach((x) => {
+          const tr = document.createElement('tr');
+          const cell = (txt, cls) => {
+            const td = document.createElement('td');
+            td.textContent = txt;
+            if (cls) td.className = cls;
+            tr.appendChild(td);
+          };
+          const nome = document.createElement('td');
+          const b = document.createElement('b');
+          b.textContent = x.prodotto;
+          nome.appendChild(b);
+          tr.appendChild(nome);
+          const inv = num(x.invDelta);
+          cell(x.conte ? ((inv > 0 ? '+' : '') + inv + ' (' + x.conte + ' cont' + (x.conte === 1 ? 'a' : 'e') + ')') : '-', inv < 0 ? 'neg' : '');
+          const persi = num(x.rotto) + num(x.scaduto);
+          cell(persi ? (persi + ' (R' + num(x.rotto) + ' S' + num(x.scaduto) + ')') : '-', persi ? 'warn' : '');
+          cell(num(x.omaggio) ? String(num(x.omaggio)) : '-');
+          cell(x.eccessi ? (x.eccessi + '× (mancavano ' + num(x.mancanti) + ')') : '-', x.eccessi ? 'warn' : '');
+          cell(String(num(x.consumo)));
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        $('repStatus').textContent = 'Errore: ' + e.message;
+      }
+    }
+
     function toggleMovimenti(force) {
       const panel = $('movPanel');
       panel.hidden = (typeof force === 'boolean') ? !force : !panel.hidden;
@@ -1071,11 +1174,15 @@
         $('movStatus').textContent = 'Ultimi ' + list.length + ' movimenti:';
         list.forEach((m) => {
           const tr = document.createElement('tr');
+          const dNum = (m.delta === '' || m.delta == null) ? null : Number(m.delta);
+          const dTxt = dNum === null ? '' : ((dNum > 0 ? '+' : '') + dNum);
           tr.innerHTML = '<td>' + escapeHtml(m.data) + '</td>' +
-            '<td>' + escapeHtml(m.tipo) + '</td>' +
+            '<td class="' + (m.tipo === 'SCARICO_ECC' ? 'warn' : '') + '">' + escapeHtml(m.tipo) + '</td>' +
             '<td><b>' + escapeHtml(m.prodotto) + '</b></td>' +
             '<td>' + escapeHtml(m.qta) + '</td>' +
+            '<td class="' + (dNum !== null && dNum < 0 ? 'neg' : '') + '">' + escapeHtml(dTxt) + '</td>' +
             '<td>' + escapeHtml(m.dopo) + '</td>' +
+            '<td>' + escapeHtml(m.causale || '') + '</td>' +
             '<td>' + escapeHtml(m.utente) + '</td>';
           tbody.appendChild(tr);
         });
@@ -1185,10 +1292,15 @@
       const lista = $('lista');
 
       const draftQta = {};
+      const draftCaus = {};
       lista.querySelectorAll('.prod[data-prod]').forEach((el) => {
         const inp = el.querySelector('input[type="number"]');
         if (inp && inp.value !== '') {
           draftQta[el.dataset.prod] = inp.value;
+        }
+        const sel = el.querySelector('select');
+        if (sel && sel.value !== 'consumo') {
+          draftCaus[el.dataset.prod] = sel.value;
         }
       });
 
@@ -1318,13 +1430,26 @@
         if (draftQta[p.nome]) inp.value = draftQta[p.nome];
         actions.appendChild(inp);
 
+        const selCaus = document.createElement('select');
+        selCaus.title = 'Motivo dello scarico (vale per -1 e Scarica)';
+        [['consumo', 'Consumo'], ['rotto', 'Rotto'], ['scaduto', 'Scaduto'], ['omaggio', 'Omaggio']].forEach((o) => {
+          const op = document.createElement('option');
+          op.value = o[0];
+          op.textContent = o[1];
+          selCaus.appendChild(op);
+        });
+        if (draftCaus[p.nome]) selCaus.value = draftCaus[p.nome];
+        actions.appendChild(selCaus);
+
         const btnMinus1 = document.createElement('button');
         btnMinus1.className = 'pri';
         btnMinus1.style.padding = '8px 13px';
         btnMinus1.textContent = '-1';
         btnMinus1.title = 'Scarico rapido 1 unità';
         btnMinus1.onclick = () => {
-          api({ op: 'scarico', prodotto: p.nome, q: 1, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+          const caus = selCaus.value;
+          selCaus.value = 'consumo';   // il motivo speciale vale una volta sola
+          api({ op: 'scarico', prodotto: p.nome, q: 1, causale: caus, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
         };
         actions.appendChild(btnMinus1);
 
@@ -1345,7 +1470,9 @@
           const v = parseFloat(String(inp.value).replace(',', '.'));
           if (isNaN(v) || v <= 0) return alert('Inserisci una quantità maggiore di zero da scaricare.');
           inp.value = '';
-          api({ op: 'scarico', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+          const caus = selCaus.value;
+          selCaus.value = 'consumo';
+          api({ op: 'scarico', prodotto: p.nome, q: v, causale: caus, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
         };
         actions.appendChild(btnScarica);
 
