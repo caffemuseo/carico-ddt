@@ -111,6 +111,8 @@
     </label>
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
+    <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
+    <div style="font-size:0.75rem;color:var(--muted);">App 1.1</div>
   </div>
 
 
@@ -124,11 +126,11 @@
   <div id="settingsPanel" class="card hidden">
     <h3 style="margin-top:0; font-size:1rem;">Configurazione Google Apps Script</h3>
     <p style="font-size:0.85rem; color:var(--muted);">
-      L'URL della Web App è già preconfigurato, ma puoi modificarlo qui se necessario.
+      URL ufficiale bloccato nel codice, per evitare che un vecchio indirizzo salvato sul telefono blocchi l'accesso.
     </p>
     <label>URL Web App Apps Script</label>
-    <input type="url" id="scriptUrlInput" />
-    <button class="btn btn-primary" style="margin-top:12px;" onclick="saveScriptUrl()">Salva URL</button>
+    <input type="url" id="scriptUrlInput" readonly />
+    <button class="btn btn-primary" style="margin-top:12px;" onclick="saveScriptUrl()">Ripristina URL ufficiale</button>
   </div>
 
   <!-- SCATTO FOTO -->
@@ -222,11 +224,35 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione 10 dic 2026 · URL aggiornato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.1 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
+  localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
+  const APP_VERSION = '1.1';
+  async function postJson(body, timeoutMs = 20000) {
+    if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(DEFAULT_SCRIPT_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body), signal:ctrl.signal });
+      const text = await r.text();
+      try { return JSON.parse(text); }
+      catch (_) { throw new Error('Google non ha risposto in JSON: controlla autorizzazione e distribuzione Apps Script.'); }
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('Google non risponde (timeout 20s). Riprova.');
+      if (/failed to fetch|networkerror|load failed/i.test(e.message)) throw new Error('Collegamento a Google non riuscito: controlla rete, autorizzazione account e distribuzione Apps Script.');
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+  async function testConnection() {
+    const msg=document.getElementById('lockMsg'); msg.textContent='Verifico collegamento...';
+    try { const r=await fetch(DEFAULT_SCRIPT_URL+'?ping='+Date.now()); const j=await r.json();
+      msg.textContent=j.ok ? ('Collegamento OK · App '+APP_VERSION+' · Server '+(j.version||'vecchio: ripubblica Apps Script')) : 'Server raggiungibile ma risposta non valida.';
+    } catch(e){ msg.textContent='Collegamento KO: '+e.message; }
+  }
+
   const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
   let isProcessingFile = false;
 
@@ -256,13 +282,7 @@
   }
 
   async function verifyPin(pin) {
-    const url = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'check', pin: pin })
-    });
-    const j = await r.json();
+    const j = await postJson({ action: 'check', pin: pin });
     if (j.error && j.error !== 'PIN errato') throw new Error(j.error);
     if (j.ok === true) { document.getElementById('magLink').style.display = j.magazzino ? 'inline-block' : 'none'; userTipo = j.tipo || ''; rimaste = j.rimaste; }
     return j.ok === true;
@@ -303,11 +323,8 @@
   }
 
   window.onload = () => {
-    let savedUrl = (localStorage.getItem(STORAGE_KEY_URL) || '').trim();
-    if (!savedUrl || savedUrl === OLD_SCRIPT_URL) {
-      savedUrl = DEFAULT_SCRIPT_URL;
-      localStorage.setItem(STORAGE_KEY_URL, savedUrl);
-    }
+    let savedUrl = DEFAULT_SCRIPT_URL;
+    localStorage.setItem(STORAGE_KEY_URL, savedUrl);
     document.getElementById('scriptUrlInput').value = savedUrl;
     renderArchive();
     initLock();
@@ -325,13 +342,10 @@
   }
 
   function saveScriptUrl() {
-    const url = document.getElementById('scriptUrlInput').value.trim();
-    if (!url || !url.startsWith('https://script.google.com/')) {
-      return alert('Inserisci un URL valido di Google Apps Script (deve iniziare con https://script.google.com/).');
-    }
-    localStorage.setItem(STORAGE_KEY_URL, url);
+    localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL);
+    document.getElementById('scriptUrlInput').value = DEFAULT_SCRIPT_URL;
     document.getElementById('settingsPanel').classList.add('hidden');
-    alert('URL Apps Script salvato correttamente.');
+    alert('URL ufficiale ripristinato.');
   }
 
   function readFileAsDataUrl(file) {
@@ -405,7 +419,7 @@
   }
 
   async function analyzeDocument(base64Image) {
-    const scriptUrl = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    const scriptUrl = DEFAULT_SCRIPT_URL;
     const loader = document.getElementById('loader');
     const reviewCard = document.getElementById('reviewCard');
 
@@ -719,7 +733,7 @@
     const archive = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || '[]');
     const pending = archive.filter(r => r.sync === false);
     if (pending.length === 0) return { ok: true, n: 0 };
-    const url = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    const url = DEFAULT_SCRIPT_URL;
     try {
       const resp = await fetch(url, {
         method: 'POST',
@@ -897,7 +911,7 @@
   }
 
   async function cloudPost(body) {
-    const url = (localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SCRIPT_URL).trim();
+    const url = DEFAULT_SCRIPT_URL;
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     const j = JSON.parse(await r.text());
     if (j.error) throw new Error(j.error);

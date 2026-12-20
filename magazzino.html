@@ -351,6 +351,8 @@
       </label>
       <button class="pri" id="pinSubmit" style="width:100%;" onclick="loginPin()">Entra in magazzino</button>
       <div id="lockErr" class="status err" style="margin-top:10px;"></div>
+      <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;margin-top:8px;">Verifica collegamento</button>
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 1.1</div>
       <div style="margin-top:12px;"><a href="./" style="color:var(--accent); font-size:0.85rem;">← Torna a Carico merce</a></div>
     </div>
   </div>
@@ -493,12 +495,8 @@
     const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
     const OLD_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
 
-    let savedUrl = (localStorage.getItem('bar_apps_script_url') || '').trim();
-    if (!savedUrl || savedUrl === OLD_URL) {
-      savedUrl = DEFAULT_URL;
-      localStorage.setItem('bar_apps_script_url', savedUrl);
-    }
-    const URL_S = savedUrl;
+    localStorage.setItem('bar_apps_script_url', DEFAULT_URL); // URL ufficiale bloccato
+    const URL_S = DEFAULT_URL;
 
     const PIN_KEY = 'bar_pin_v1';
     const QUEUE_KEY = 'bar_mag_queue_v1';
@@ -514,6 +512,29 @@
     let retryTimer = null;
 
     const $ = (id) => document.getElementById(id);
+  const APP_VERSION = '1.1';
+  async function postJson(body, timeoutMs = 20000) {
+    if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(DEFAULT_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body), signal:ctrl.signal });
+      const text = await r.text();
+      try { return JSON.parse(text); }
+      catch (_) { throw new Error('Google non ha risposto in JSON: controlla autorizzazione e distribuzione Apps Script.'); }
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('Google non risponde (timeout 20s). Riprova.');
+      if (/failed to fetch|networkerror|load failed/i.test(e.message)) throw new Error('Collegamento a Google non riuscito: controlla rete, autorizzazione account e distribuzione Apps Script.');
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+  async function testConnection() {
+    const msg=$('lockErr'); msg.textContent='Verifico collegamento...';
+    try { const r=await fetch(DEFAULT_URL+'?ping='+Date.now()); const j=await r.json();
+      msg.textContent=j.ok ? ('Collegamento OK · App '+APP_VERSION+' · Server '+(j.version||'vecchio: ripubblica Apps Script')) : 'Server raggiungibile ma risposta non valida.';
+    } catch(e){ msg.textContent='Collegamento KO: '+e.message; }
+  }
+
 
     function setMsg(text, cls = '') {
       const el = $('msg');
@@ -867,12 +888,7 @@
       $('pinSubmit').disabled = true;
       $('lockErr').textContent = 'Verifico...';
       try {
-        const r = await fetch(URL_S, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'check', pin: val })
-        });
-        const j = await r.json();
+        const j = await postJson({ action: 'check', pin: val });
         if (!j.ok) {
           $('lockErr').textContent = j.error || 'PIN non valido.';
           $('pinSubmit').disabled = false;
@@ -895,7 +911,7 @@
         closeLock();
         await api({});
       } catch (e) {
-        $('lockErr').textContent = 'Errore di rete: ' + e.message;
+        $('lockErr').textContent = e.message;
       } finally {
         $('pinSubmit').disabled = false;
       }
