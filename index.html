@@ -112,7 +112,7 @@
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
     <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
-    <div style="font-size:0.75rem;color:var(--muted);">App 1.4</div>
+    <div style="font-size:0.75rem;color:var(--muted);">App 1.5</div>
   </div>
 
 
@@ -226,13 +226,13 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.4 · 20 dic 2026 · URL ufficiale bloccato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.5 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
-  const APP_VERSION = '1.4';
+  const APP_VERSION = '1.5';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
@@ -738,11 +738,19 @@
     if (!toPhone && toDrive) {
       setStatus('Invio a Google Fogli...');
       try {
-        const jr = await cloudPost({ action: 'save', pin: getPin(), rows: nuovi.slice().reverse() });
+        let jr = await cloudPost({ action: 'save', pin: getPin(), rows: nuovi.slice().reverse() });
+        if (jr && jr.serve_conferma) {
+          const d = jr.doc_esistente || {};
+          if (!confirm('Attenzione: il documento ' + (d.numeroDoc || '') + ' di ' + (d.fornitore || '') + ' risulta gia presente nel foglio con ' + (d.righe || '?') + ' righe.\n\nSalvare lo stesso? Le righe identiche verranno comunque saltate.')) {
+            setStatus('Salvataggio annullato: documento gia presente.');
+            return;
+          }
+          jr = await cloudPost({ action: 'save', pin: getPin(), rows: nuovi.slice().reverse(), confermaDoppioni: true });
+        }
         const nuoviMag = (jr && Array.isArray(jr.mag_nuovi)) ? jr.mag_nuovi : [];
         setStatus('Inviato a Google Fogli (' + nuovi.length + ' righe). Non salvato sul telefono.' +
           (nuoviMag.length ? ' Nuovi prodotti in magazzino: ' + nuoviMag.length + '.' : ''));
-        return alert('Carico inviato a Google Fogli.' + (nuoviMag.length
+        return alert('Carico inviato a Google Fogli.' + ((jr && jr.doppioni) ? '\nSaltate ' + jr.doppioni + ' righe gia presenti (doppioni).' : '') + (nuoviMag.length
           ? '\n\nCreati ' + nuoviMag.length + ' prodotti nuovi in Magazzino:\n- ' + nuoviMag.slice(0, 10).join('\n- ') +
             (nuoviMag.length > 10 ? '\n...' : '') +
             '\n\nSe esistevano già con un altro nome, uniscili da Magazzino → 🔍 Doppioni.'
