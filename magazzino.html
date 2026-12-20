@@ -337,6 +337,12 @@
         color: #000 !important;
       }
     }
+  
+    body:not(.gestione) .extra, body:not(.gestione) .prod-admin-btns, body:not(.gestione) .action-bar .gestione-only { display:none !important; }
+    .forn-chips { display:flex; gap:8px; overflow-x:auto; padding:10px 2px 2px; }
+    .forn-chip { flex:none; border-radius:999px; padding:8px 14px; font-weight:700; }
+    .forn-chip.sel { background:var(--accent,#0284c7); color:#fff; }
+    #undoToast { position:fixed; left:12px; right:12px; bottom:12px; z-index:10000; background:#1e293b; color:#fff; padding:12px 14px; border-radius:12px; display:none; gap:10px; align-items:center; justify-content:space-between; box-shadow:0 4px 18px rgba(0,0,0,.4); }
   </style>
 </head>
 <body>
@@ -352,7 +358,7 @@
       <button class="pri" id="pinSubmit" style="width:100%;" onclick="loginPin()">Entra in magazzino</button>
       <div id="lockErr" class="status err" style="margin-top:10px;"></div>
       <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;margin-top:8px;">Verifica collegamento</button>
-      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 2.3</div>
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 2.4</div>
       <div style="margin-top:12px;"><a href="./" style="color:var(--accent); font-size:0.85rem;">← Torna a Carico merce</a></div>
     </div>
   </div>
@@ -378,6 +384,7 @@
       <button class="clear-search" id="clearSearchBtn" onclick="clearSearch()" title="Pulisci ricerca" hidden>✕</button>
     </div>
 
+    <div id="fornChips" class="forn-chips"></div>
     <div class="toolbar-row">
       <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
         <label class="check-lbl">
@@ -391,11 +398,12 @@
     </div>
 
     <div class="action-bar">
-      <button id="btnToggleNew" class="ok sm" onclick="toggleNewProd()" hidden>+ Nuovo prodotto</button>
+      <button class="sm" onclick="document.body.classList.toggle('gestione'); this.textContent=document.body.classList.contains('gestione')?'✅ Fine gestione':'⚙️ Gestione';">⚙️ Gestione</button>
+      <button id="btnToggleNew" class="ok sm gestione-only" onclick="toggleNewProd()" hidden>+ Nuovo prodotto</button>
       <button id="btnInitMag" class="warn sm" onclick="inizializzaMagazzino()" hidden>📥 Inizializza da Carichi</button>
       <button id="btnFailed" class="danger sm" onclick="gestisciFalliti()" hidden></button>
-      <button id="btnDup" class="sm" onclick="toggleDoppioni()" hidden>🔍 Doppioni</button>
-      <button id="btnReport" class="sm" onclick="toggleReport()" hidden>📉 Differenze</button>
+      <button id="btnDup" class="sm gestione-only" onclick="toggleDoppioni()" hidden>🔍 Doppioni</button>
+      <button id="btnReport" class="sm gestione-only" onclick="toggleReport()" hidden>📉 Differenze</button>
       <button class="sm" onclick="shareSottoScorta()">📋 Lista sotto scorta</button>
       <button class="sm" onclick="stampaMagazzino()">🖨️ Stampa</button>
       <button id="btnToggleMov" class="sm" onclick="toggleMovimenti()" hidden>📜 Ultimi movimenti</button>
@@ -512,7 +520,7 @@
     let retryTimer = null;
 
     const $ = (id) => document.getElementById(id);
-  const APP_VERSION = '2.3';
+  const APP_VERSION = '2.4';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
@@ -937,6 +945,7 @@
         }
         closeLock();
         await api({});
+        caricaFornitori();
       } catch (e) {
         $('lockErr').textContent = e.message;
       } finally {
@@ -955,6 +964,7 @@
 
     function refreshData() {
       api({});
+      caricaFornitori();
     }
 
     function clearSearch() {
@@ -1327,6 +1337,55 @@
       }[m]));
     }
 
+    
+    let fornitoreSel = '';
+    let mappaFornitori = {};
+    try { mappaFornitori = JSON.parse(localStorage.getItem('mag_fornitori') || '{}'); } catch (_) {}
+    function normNomeMag(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+    function fornitoreDi(nome) { return mappaFornitori[normNomeMag(nome)] || 'Senza fornitore'; }
+    function renderChipsFornitori() {
+      const box = $('fornChips'); if (!box) return;
+      const forn = Array.from(new Set(dati.filter(p => p.attivo !== false).map(p => fornitoreDi(p.nome)))).sort((a,b)=>a.localeCompare(b,'it'));
+      box.innerHTML = '';
+      [''].concat(forn).forEach(function (f) {
+        const b = document.createElement('button');
+        b.className = 'forn-chip' + (fornitoreSel === f ? ' sel' : '');
+        b.textContent = f || 'Tutti';
+        b.onclick = function () { fornitoreSel = f; renderChipsFornitori(); mostra(); };
+        box.appendChild(b);
+      });
+    }
+    async function caricaFornitori() {
+      if (!pin) return;
+      try {
+        const j = await postJson({ action: 'list', pin: pin, limit: 5000 });
+        const conta = {};
+        (j.rows || []).forEach(function (r) {
+          if (!r.prodotto || !r.fornitore) return;
+          const k = normNomeMag(r.prodotto);
+          conta[k] = conta[k] || {};
+          conta[k][r.fornitore] = (conta[k][r.fornitore] || 0) + 1;
+        });
+        Object.keys(conta).forEach(function (k) {
+          mappaFornitori[k] = Object.keys(conta[k]).sort((a,b)=>conta[k][b]-conta[k][a])[0];
+        });
+        localStorage.setItem('mag_fornitori', JSON.stringify(mappaFornitori));
+        renderChipsFornitori(); mostra();
+      } catch (_) {}
+    }
+    let undoTimer = null;
+    function mostraUndo(nome) {
+      const t = $('undoToast'); if (!t) return;
+      $('undoTxt').textContent = nome + ' −1 pezzo';
+      t.style.display = 'flex';
+      $('undoBtn').onclick = function () {
+        t.style.display = 'none';
+        api({ op: 'carico1', prodotto: nome, q: 1, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+      };
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(function () { t.style.display = 'none'; }, 6000);
+    }
+
     function mostra() {
       const rawSearch = $('cerca').value || '';
       $('clearSearchBtn').hidden = !rawSearch.length;
@@ -1359,7 +1418,8 @@
         const matchNome = !qText || nome.toLowerCase().includes(qText);
         const matchAttivo = isAttivo || mostraDis || !!qText;
         const matchScorta = !soloSotto || (isAttivo && min > 0 && qta <= min);
-        return matchNome && matchAttivo && matchScorta;
+        const matchForn = !fornitoreSel || fornitoreDi(nome) === fornitoreSel;
+        return matchNome && matchAttivo && matchScorta && matchForn;
       });
 
       // Se l'utente spunta "Mostra disattivati", porta i disattivati in cima così non si perdono in fondo alla lista
@@ -1458,7 +1518,7 @@
 
         const meta = document.createElement('div');
         meta.className = 'prod-meta';
-        meta.innerHTML = '<span>Giacenza: <b>' + qta + '</b></span><span>Scorta min: <b>' + min + '</b></span><span class="print-check">Conta fisica: ______</span>';
+        meta.innerHTML = '<span>Giacenza: <b>' + qta + ' pezzi</b></span><span>Scorta min: <b>' + min + '</b></span><span class="print-check">Conta fisica: ______</span>';
         box.appendChild(meta);
 
         const actions = document.createElement('div');
@@ -1471,7 +1531,7 @@
         inp.inputMode = 'decimal';
         inp.placeholder = 'Qtà';
         if (draftQta[p.nome]) inp.value = draftQta[p.nome];
-        actions.appendChild(inp);
+        inp.classList.add('extra'); actions.appendChild(inp);
 
         const selCaus = document.createElement('select');
         selCaus.title = 'Motivo dello scarico (vale per -1 e Scarica)';
@@ -1482,17 +1542,18 @@
           selCaus.appendChild(op);
         });
         if (draftCaus[p.nome]) selCaus.value = draftCaus[p.nome];
-        actions.appendChild(selCaus);
+        selCaus.classList.add('extra'); actions.appendChild(selCaus);
 
         const btnMinus1 = document.createElement('button');
         btnMinus1.className = 'pri';
-        btnMinus1.style.padding = '8px 13px';
+        btnMinus1.style.padding = '12px 22px'; btnMinus1.style.fontSize = '1.15rem'; btnMinus1.style.fontWeight = '800';
         btnMinus1.textContent = '-1';
         btnMinus1.title = 'Scarico rapido 1 unità';
         btnMinus1.onclick = () => {
           const caus = selCaus.value;
           selCaus.value = 'consumo';   // il motivo speciale vale una volta sola
           api({ op: 'scarico', prodotto: p.nome, q: 1, causale: caus, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
+          mostraUndo(p.nome);
         };
         actions.appendChild(btnMinus1);
 
@@ -1517,7 +1578,7 @@
           selCaus.value = 'consumo';
           api({ op: 'scarico', prodotto: p.nome, q: v, causale: caus, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
         };
-        actions.appendChild(btnScarica);
+        btnScarica.classList.add('extra'); actions.appendChild(btnScarica);
 
         const btnCaricaQta = document.createElement('button');
         btnCaricaQta.className = 'ok';
@@ -1529,7 +1590,7 @@
           inp.value = '';
           api({ op: 'carico1', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
         };
-        actions.appendChild(btnCaricaQta);
+        btnCaricaQta.classList.add('extra'); actions.appendChild(btnCaricaQta);
 
         if (tipo !== 'personale') {
           const btnConta = document.createElement('button');
@@ -1551,7 +1612,7 @@
             inp.value = '';
             api({ op: 'conta', prodotto: p.nome, q: v, id: 'm' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, true);
           };
-          actions.appendChild(btnConta);
+          btnConta.classList.add('extra'); actions.appendChild(btnConta);
 
           const btnSet1 = document.createElement('button');
           btnSet1.className = 'ghost sm';
@@ -1616,5 +1677,6 @@
       openLock('');
     }
   </script>
+<div id="undoToast"><span id="undoTxt"></span><button id="undoBtn" style="background:#fff;color:#0369a1;border:none;border-radius:8px;padding:8px 12px;font-weight:700;">Annulla</button></div>
 </body>
 </html>
