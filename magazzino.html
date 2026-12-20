@@ -352,7 +352,7 @@
       <button class="pri" id="pinSubmit" style="width:100%;" onclick="loginPin()">Entra in magazzino</button>
       <div id="lockErr" class="status err" style="margin-top:10px;"></div>
       <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;margin-top:8px;">Verifica collegamento</button>
-      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 2.2</div>
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 2.3</div>
       <div style="margin-top:12px;"><a href="./" style="color:var(--accent); font-size:0.85rem;">← Torna a Carico merce</a></div>
     </div>
   </div>
@@ -512,7 +512,7 @@
     let retryTimer = null;
 
     const $ = (id) => document.getElementById(id);
-  const APP_VERSION = '2.2';
+  const APP_VERSION = '2.3';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
