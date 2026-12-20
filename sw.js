@@ -1,6 +1,6 @@
 // Service worker: rende installabili Carico Merce e Magazzino e li fa aprire anche senza rete.
 // Le richieste verso Google (POST allo script) non vengono toccate.
-const CACHE = "carico-merce-v10";
+const CACHE = "carico-merce-v11";
 const PRECACHE = [
   "./", "./index.html", "./magazzino.html",
   "./manifest.json", "./manifest-magazzino.json",
