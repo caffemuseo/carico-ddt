@@ -112,7 +112,7 @@
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
     <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
-    <div style="font-size:0.75rem;color:var(--muted);">App 2.6</div>
+    <div style="font-size:0.75rem;color:var(--muted);">App 2.7</div>
   </div>
 
 
@@ -228,13 +228,13 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 2.6 · 20 dic 2026 · URL ufficiale bloccato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 2.7 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
-  const APP_VERSION = '2.6';
+  const APP_VERSION = '2.7';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
