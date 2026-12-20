@@ -343,6 +343,8 @@
     .forn-chip { flex:none; border-radius:999px; padding:8px 14px; font-weight:700; }
     .forn-chip.sel { background:var(--accent,#0284c7); color:#fff; }
     #undoToast { position:fixed; left:12px; right:12px; bottom:12px; z-index:10000; background:#1e293b; color:#fff; padding:12px 14px; border-radius:12px; display:none; gap:10px; align-items:center; justify-content:space-between; box-shadow:0 4px 18px rgba(0,0,0,.4); }
+  
+    #totaleBox { display:none; margin:12px 0; padding:14px; border-radius:14px; background:#082f49; border:2px solid #38bdf8; text-align:center; font-size:1.25rem; font-weight:800; }
   </style>
 </head>
 <body>
@@ -358,7 +360,7 @@
       <button class="pri" id="pinSubmit" style="width:100%;" onclick="loginPin()">Entra in magazzino</button>
       <div id="lockErr" class="status err" style="margin-top:10px;"></div>
       <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;margin-top:8px;">Verifica collegamento</button>
-      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 2.4</div>
+      <div style="font-size:0.75rem;color:var(--muted);margin-top:4px;">App 2.5</div>
       <div style="margin-top:12px;"><a href="./" style="color:var(--accent); font-size:0.85rem;">← Torna a Carico merce</a></div>
     </div>
   </div>
@@ -496,7 +498,8 @@
   </div>
 
   <div id="msg" class="status">Caricamento in corso...</div>
-  <div id="lista"></div>
+  <div id="totaleBox"></div>
+    <div id="lista"></div>
 
   <script>
     // Stesso URL e stessa chiave di index.html: un solo deployment per DDT e Magazzino
@@ -520,7 +523,7 @@
     let retryTimer = null;
 
     const $ = (id) => document.getElementById(id);
-  const APP_VERSION = '2.4';
+  const APP_VERSION = '2.5';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
@@ -1433,6 +1436,14 @@
       }
 
       $('conteggio').textContent = filtrati.length + ' / ' + dati.length + ' prodotti' + (numDisattivati ? ' (' + numDisattivati + ' disattivati)' : '');
+      const totalePezzi = filtrati.filter(p => p.attivo !== false).reduce((t,p) => t + (Number(p.qta)||0), 0);
+      const tb = $('totaleBox');
+      if (tb) {
+        if (qText || fornitoreSel || soloSotto) {
+          tb.style.display = 'block';
+          tb.textContent = 'Totale' + (qText ? ' "' + rawSearch.trim() + '"' : '') + (fornitoreSel ? ' · ' + fornitoreSel : '') + ': ' + (Math.round(totalePezzi*1000)/1000) + ' pezzi (' + filtrati.filter(p=>p.attivo!==false).length + ' schede)';
+        } else tb.style.display = 'none';
+      }
 
       if (!filtrati.length) {
         const empty = document.createElement('div');
