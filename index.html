@@ -112,7 +112,7 @@
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
     <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
-    <div style="font-size:0.75rem;color:var(--muted);">App 1.3</div>
+    <div style="font-size:0.75rem;color:var(--muted);">App 1.4</div>
   </div>
 
 
@@ -131,6 +131,8 @@
     <label>URL Web App Apps Script</label>
     <input type="url" id="scriptUrlInput" readonly />
     <button class="btn btn-primary" style="margin-top:12px;" onclick="saveScriptUrl()">Ripristina URL ufficiale</button>
+    <button class="btn btn-outline" style="margin-top:12px;" onclick="controlloDati()">🔎 Controllo dati foglio Carichi (admin)</button>
+    <div id="controlloOut" style="font-size:0.82rem;white-space:pre-wrap;margin-top:10px;color:var(--muted);"></div>
   </div>
 
   <!-- SCATTO FOTO -->
@@ -224,13 +226,13 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.3 · 20 dic 2026 · URL ufficiale bloccato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.4 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
-  const APP_VERSION = '1.3';
+  const APP_VERSION = '1.4';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
@@ -246,6 +248,52 @@
       throw e;
     } finally { clearTimeout(timer); }
   }
+  
+  function registraServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      reg.addEventListener('updatefound', function () {
+        const nuovo = reg.installing;
+        if (!nuovo) return;
+        nuovo.addEventListener('statechange', function () {
+          if (nuovo.state === 'installed' && navigator.serviceWorker.controller) mostraAvvisoAggiornamento();
+        });
+      });
+    }).catch(function () {});
+  }
+  function mostraAvvisoAggiornamento() {
+    if (document.getElementById('updateBanner')) return;
+    const b = document.createElement('div');
+    b.id = 'updateBanner';
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:10000;background:#0284c7;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:0.9rem;box-shadow:0 4px 18px rgba(0,0,0,.4);';
+    b.innerHTML = '<span>Nuova versione disponibile</span>';
+    const btn = document.createElement('button');
+    btn.textContent = 'Aggiorna ora';
+    btn.style.cssText = 'background:#fff;color:#0369a1;border:none;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;';
+    btn.onclick = function () { location.reload(); };
+    b.appendChild(btn);
+    document.body.appendChild(b);
+  }
+
+  
+  async function controlloDati() {
+    const out = document.getElementById('controlloOut');
+    out.textContent = 'Controllo in corso...';
+    try {
+      const j = await postJson({ action: 'controllo', pin: getPin() }, 60000);
+      if (!j.ok) { out.textContent = j.error || 'Errore controllo.'; return; }
+      const c = j.controllo;
+      const righe = function (a, f) { return a.map(f).join('\n'); };
+      out.textContent =
+        'Righe totali: ' + c.righe_totali + '\n' +
+        'Doppioni: ' + c.doppioni_tot + (c.doppioni.length ? '\n' + righe(c.doppioni, x => '  riga ' + x.riga + ' = riga ' + x.prima_riga + ' · ' + x.data + ' · ' + x.fornitore + ' · ' + x.prodotto) : '') + '\n' +
+        'Senza lotto: ' + c.senza_lotto_tot + (c.senza_lotto.length ? '\n' + righe(c.senza_lotto, x => '  riga ' + x.riga + ' · ' + x.data + ' · ' + x.prodotto) : '') + '\n' +
+        'Importi da verificare: ' + c.importi_strani_tot + (c.importi_strani.length ? '\n' + righe(c.importi_strani, x => '  riga ' + x.riga + ' · ' + x.prodotto + ' · importo ' + x.importo + (x.atteso !== '' ? ' · atteso ~' + x.atteso : '')) : '') + '\n' +
+        'Righe incomplete: ' + c.incompleti_tot + '\n' +
+        'Prodotti con nomi varianti: ' + c.nomi_varianti_tot + (c.nomi_varianti.length ? '\n' + righe(c.nomi_varianti, x => '  ' + x.nomi.join('  |  ')) : '');
+    } catch (e) { out.textContent = e.message; }
+  }
+
   async function testConnection() {
     const msg=document.getElementById('lockMsg'); msg.textContent='Verifico collegamento...';
     try { const r=await fetch(DEFAULT_SCRIPT_URL+'?ping='+Date.now()); const j=await r.json();
@@ -328,7 +376,7 @@
     document.getElementById('scriptUrlInput').value = savedUrl;
     renderArchive();
     initLock();
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    registraServiceWorker();
   };
 
   function setStatus(text, isError = false) {
