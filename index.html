@@ -112,7 +112,7 @@
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
     <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
-    <div style="font-size:0.75rem;color:var(--muted);">App 1.8</div>
+    <div style="font-size:0.75rem;color:var(--muted);">App 1.9</div>
   </div>
 
 
@@ -228,13 +228,13 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.8 · 20 dic 2026 · URL ufficiale bloccato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.9 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
-  const APP_VERSION = '1.8';
+  const APP_VERSION = '1.9';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
@@ -300,6 +300,24 @@
         span.textContent = 'riga ' + x.riga + ' = riga ' + x.prima_riga + ' · ' + x.data + ' · ' + x.fornitore + ' · ' + x.prodotto;
         lab.appendChild(cb); lab.appendChild(span); out.appendChild(lab);
       });
+      const btnTutte = document.createElement('button');
+      btnTutte.className = 'btn btn-outline'; btnTutte.style.marginTop = '12px';
+      btnTutte.textContent = 'Seleziona tutte';
+      btnTutte.onclick = function () { out.querySelectorAll('.dup-check').forEach(function (cb) { cb.checked = true; }); };
+      out.appendChild(btnTutte);
+      const btnOk = document.createElement('button');
+      btnOk.className = 'btn btn-outline'; btnOk.style.marginTop = '8px';
+      btnOk.textContent = '✅ Segna le spuntate come legittime (non segnalarle piu)';
+      btnOk.onclick = async function () {
+        const scelte = Array.from(out.querySelectorAll('.dup-check:checked')).map(function (cb) { return Number(cb.value); });
+        if (!scelte.length) { alert('Nessuna riga spuntata.'); return; }
+        out.textContent = 'Salvo le verifiche...';
+        try {
+          const j2 = await postJson({ action: 'verificaGemelle', pin: getPin(), righe: scelte }, 60000);
+          out.textContent = j2.ok ? ('Fatto: ' + scelte.length + ' righe segnate come legittime. Rilancia il Controllo dati: non verranno piu segnalate.') : (j2.error || 'Errore.');
+        } catch (e) { out.textContent = e.message; }
+      };
+      out.appendChild(btnOk);
       const btn = document.createElement('button');
       btn.className = 'btn btn-outline';
       btn.style.cssText = 'margin-top:12px;color:var(--danger);border-color:rgba(239,68,68,0.4);';
