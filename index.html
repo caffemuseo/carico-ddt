@@ -112,7 +112,7 @@
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
     <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
-    <div style="font-size:0.75rem;color:var(--muted);">App 1.5</div>
+    <div style="font-size:0.75rem;color:var(--muted);">App 1.8</div>
   </div>
 
 
@@ -120,6 +120,7 @@
     <h1>📦 Carico Merce & Lotti</h1>
     <a id="magLink" href="magazzino.html" style="display:none;color:inherit;font-weight:700">🏪 Magazzino</a>
     <button class="icon-btn" onclick="toggleSettings()">⚙️ URL Script</button>
+    <button class="icon-btn" onclick="if(confirm('Uscire dall\'app? Il PIN salvato verra dimenticato.')) lockApp('')">🔒 Esci</button>
   </header>
 
   <!-- IMPOSTAZIONI URL APPS SCRIPT -->
@@ -132,6 +133,7 @@
     <input type="url" id="scriptUrlInput" readonly />
     <button class="btn btn-primary" style="margin-top:12px;" onclick="saveScriptUrl()">Ripristina URL ufficiale</button>
     <button class="btn btn-outline" style="margin-top:12px;" onclick="controlloDati()">🔎 Controllo dati foglio Carichi (admin)</button>
+    <button class="btn btn-outline" style="margin-top:12px;color:var(--danger);border-color:rgba(239,68,68,0.4);" onclick="rimuoviDoppioni()">🧹 Righe gemelle / doppioni (admin)</button>
     <div id="controlloOut" style="font-size:0.82rem;white-space:pre-wrap;margin-top:10px;color:var(--muted);"></div>
   </div>
 
@@ -226,13 +228,13 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.5 · 20 dic 2026 · URL ufficiale bloccato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.8 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
   const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
-  const APP_VERSION = '1.5';
+  const APP_VERSION = '1.8';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
@@ -276,6 +278,46 @@
   }
 
   
+  
+  async function rimuoviDoppioni() {
+    const out = document.getElementById('controlloOut');
+    out.textContent = 'Cerco le righe gemelle...';
+    try {
+      const j = await postJson({ action: 'rimuoviDoppioni', pin: getPin() }, 60000);
+      if (!j.ok) { out.textContent = j.error || 'Errore.'; return; }
+      if (!j.doppioni_tot) { out.textContent = 'Nessuna riga gemella trovata.'; return; }
+      out.innerHTML = '';
+      const titolo = document.createElement('div');
+      titolo.textContent = 'Righe gemelle: ' + j.doppioni_tot + '. Spunta solo quelle da cancellare (le righe identiche legittime, tipo le borse ortofrutta, lasciale deselezionate):';
+      out.appendChild(titolo);
+      j.doppioni.forEach(function (x) {
+        const lab = document.createElement('label');
+        lab.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin-top:6px;cursor:pointer;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.className = 'dup-check'; cb.value = x.riga;
+        cb.style.cssText = 'width:20px;height:20px;flex:none;';
+        const span = document.createElement('span');
+        span.textContent = 'riga ' + x.riga + ' = riga ' + x.prima_riga + ' · ' + x.data + ' · ' + x.fornitore + ' · ' + x.prodotto;
+        lab.appendChild(cb); lab.appendChild(span); out.appendChild(lab);
+      });
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-outline';
+      btn.style.cssText = 'margin-top:12px;color:var(--danger);border-color:rgba(239,68,68,0.4);';
+      btn.textContent = 'Cancella solo le righe spuntate';
+      btn.onclick = async function () {
+        const scelte = Array.from(out.querySelectorAll('.dup-check:checked')).map(function (cb) { return Number(cb.value); });
+        if (!scelte.length) { alert('Nessuna riga spuntata: non cancello nulla.'); return; }
+        if (!confirm('Cancellare ' + scelte.length + ' righe dal foglio Carichi?\n\nPrima viene fatto un backup automatico.')) return;
+        out.textContent = 'Backup e cancellazione in corso...';
+        try {
+          const j2 = await postJson({ action: 'rimuoviDoppioni', pin: getPin(), conferma: true, righe: scelte }, 120000);
+          out.textContent = j2.ok ? ('Fatto: cancellate ' + j2.cancellate + ' righe. Backup creato prima della cancellazione. Rilancia il Controllo dati per verificare.') : (j2.error || 'Errore cancellazione.');
+        } catch (e) { out.textContent = e.message; }
+      };
+      out.appendChild(btn);
+    } catch (e) { out.textContent = e.message; }
+  }
+
   async function controlloDati() {
     const out = document.getElementById('controlloOut');
     out.textContent = 'Controllo in corso...';
@@ -297,8 +339,8 @@
   async function testConnection() {
     const msg=document.getElementById('lockMsg'); msg.textContent='Verifico collegamento...';
     try { const r=await fetch(DEFAULT_SCRIPT_URL+'?ping='+Date.now()); const j=await r.json();
-      msg.textContent=j.ok ? ('Collegamento OK · App '+APP_VERSION+' · Server '+(j.version||'vecchio: ripubblica Apps Script')) : 'Server raggiungibile ma risposta non valida.';
-    } catch(e){ msg.textContent='Collegamento KO: '+e.message; }
+      msg.textContent=j.ok ? ('Collegamento OK · App '+APP_VERSION+' · Server '+(j.version||'vecchio: ripubblica Apps Script')) : 'Server raggiungibile ma risposta non valida.'; alert(msg.textContent);
+    } catch(e){ msg.textContent='Collegamento KO: '+e.message; alert(msg.textContent); }
   }
 
   const STORAGE_KEY_DATA = 'bar_carichi_merce_v1';
