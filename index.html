@@ -29,7 +29,7 @@
       display: flex; justify-content: space-between; align-items: center;
       margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px;
     }
-    header h1 { font-size: 1.15rem; margin: 0; color: var(--accent); }
+    header h1 { font-size: 1.35rem; margin: 0; color: var(--accent); }
     .icon-btn {
       background: var(--card); border: 1px solid var(--border); color: var(--text);
       padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.9rem;
@@ -112,7 +112,7 @@
     <button class="btn btn-primary" id="pinBtn" style="width:200px;" onclick="submitPin()">Entra</button>
     <div id="lockMsg"></div>
     <button type="button" onclick="testConnection()" style="background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;">Verifica collegamento</button>
-    <div style="font-size:0.75rem;color:var(--muted);">App 1.1</div>
+    <div style="font-size:0.75rem;color:var(--muted);">App 1.3</div>
   </div>
 
 
@@ -135,7 +135,7 @@
 
   <!-- SCATTO FOTO -->
   <div class="card">
-    <label for="cameraInput" class="btn btn-primary" style="margin-top:0; padding:22px 14px; font-size:1.15rem;">📸 Scatta / Carica Foto Fattura o DDT</label>
+    <label for="cameraInput" class="btn btn-primary" style="margin-top:0; padding:22px 14px; font-size:1.35rem;">📸 Scatta / Carica Foto Fattura o DDT</label>
     <input type="file" id="cameraInput" accept="image/*" style="position:fixed; left:-9999px; opacity:0;" onchange="onFileSelected(event)" oninput="onFileSelected(event)" />
     <div id="statusMsg" class="status-msg">Pronto per acquisire un documento.</div>
     <button class="btn btn-outline" style="margin-top:10px;" onclick="clearForm()">🧹 Pulisci campi (nuova fattura)</button>
@@ -224,13 +224,13 @@
     <button class="btn btn-outline" style="margin-top:16px; font-size:0.8rem; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearArchive()">🗑️ Svuota Archivio Locale</button>
   </div>
 
-<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.1 · 20 dic 2026 · URL ufficiale bloccato</div>
+<div style="text-align:center; color:var(--muted); font-size:0.75rem; margin:18px 0 8px;">Versione app 1.3 · 20 dic 2026 · URL ufficiale bloccato</div>
 <script>
-  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwOaVV1TSEfxz3CelGtmPsBpwoDFDEBsEtOLMGfUHtGVdfdHUB3Y6qdHa2XzM2UtV4Qkg/exec';
+  const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const OLD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzoSsL24RnllKYsU0AXAkO5t0VtKgKBVEOWlGkXg7N_-Fb-Pz815uMKEZpwqc6c92WUdw/exec';
   const STORAGE_KEY_URL = 'bar_apps_script_url';
   localStorage.setItem(STORAGE_KEY_URL, DEFAULT_SCRIPT_URL); // URL ufficiale bloccato: ignora vecchi URL salvati
-  const APP_VERSION = '1.1';
+  const APP_VERSION = '1.3';
   async function postJson(body, timeoutMs = 20000) {
     if (!navigator.onLine) throw new Error('Sei senza connessione internet.');
     const ctrl = new AbortController();
